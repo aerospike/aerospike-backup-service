@@ -3,6 +3,8 @@ package serverbackup
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -13,6 +15,9 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
 	"github.com/aerospike/backup-go/pkg/server/lister"
 	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	awsS3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -63,6 +68,19 @@ func (f *fakeSource) catalog() *catalog {
 	return &catalog{sources: f}
 }
 
+// Ids of the backups the catalog tests list, shaped like the job ids the listing accepts.
+const (
+	idFull       = "261028T120000-full"
+	idFullEmpty  = "261028T120000-fule"
+	idFullBaz    = "261028T120000-fbaz"
+	idIncr       = "261028T121000-incr"
+	idIncr1      = "261028T121000-inc1"
+	idIncr2Empty = "261028T122000-inc2"
+	idIncr3      = "261028T124000-inc3"
+	idIncr4Empty = "261028T125000-inc4"
+	idIncrEmpty  = "261028T121000-ince"
+)
+
 var catalogStart = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 
 func catalogAt(minutes int) time.Time { return catalogStart.Add(time.Duration(minutes) * time.Minute) }
@@ -101,8 +119,8 @@ func TestCatalog_GetBackups_Counts(t *testing.T) {
 	t.Parallel()
 
 	source := &fakeSource{
-		metadata: []listermodels.Metadata{fullMetadata("full", "bar", catalogAt(0))},
-		stats:    map[string]listermodels.Statistics{"full": nonEmpty},
+		metadata: []listermodels.Metadata{fullMetadata(idFull, "bar", catalogAt(0))},
+		stats:    map[string]listermodels.Statistics{idFull: nonEmpty},
 	}
 	st := &model.S3Storage{Bucket: "bucket"}
 	routine := &model.BackupRoutine{Name: "routine", Storage: st}
@@ -123,22 +141,22 @@ func TestCatalog_GetBackups_Counts(t *testing.T) {
 		Compression:         model.CompressionModeNone,
 		Encryption:          model.EncryptionModeNone,
 	}, backups[0].BackupMetadata)
-	assert.Equal(t, "routine/full", backups[0].Key)
+	assert.Equal(t, "routine/"+idFull, backups[0].Key)
 }
 
 func TestCatalog_GetBackups(t *testing.T) {
 	t.Parallel()
 
 	metadata := []listermodels.Metadata{
-		fullMetadata("full-empty", "bar", catalogAt(0)),
-		incrMetadata("incr-1", "bar", catalogAt(0), catalogAt(10)),
-		incrMetadata("incr-2-empty", "bar", catalogAt(10), catalogAt(20)),
+		fullMetadata(idFullEmpty, "bar", catalogAt(0)),
+		incrMetadata(idIncr1, "bar", catalogAt(0), catalogAt(10)),
+		incrMetadata(idIncr2Empty, "bar", catalogAt(10), catalogAt(20)),
 		{BackupID: "aborted", Namespace: "bar", Status: listermodels.BackupStatusAborted},
-		fullMetadata("full", "bar", catalogAt(30)),
-		incrMetadata("incr-3", "bar", catalogAt(30), catalogAt(40)),
-		incrMetadata("incr-4-empty", "bar", catalogAt(40), catalogAt(50)),
+		fullMetadata(idFull, "bar", catalogAt(30)),
+		incrMetadata(idIncr3, "bar", catalogAt(30), catalogAt(40)),
+		incrMetadata(idIncr4Empty, "bar", catalogAt(40), catalogAt(50)),
 	}
-	stats := map[string]listermodels.Statistics{"full": nonEmpty, "incr-1": nonEmpty, "incr-3": nonEmpty}
+	stats := map[string]listermodels.Statistics{idFull: nonEmpty, idIncr1: nonEmpty, idIncr3: nonEmpty}
 	routine := &model.BackupRoutine{Name: "routine", Storage: &model.S3Storage{}}
 
 	tests := []struct {
@@ -150,34 +168,34 @@ func TestCatalog_GetBackups(t *testing.T) {
 		{
 			name:          "full backups, an empty one too",
 			filter:        service.NewFullBackupFilter(routine),
-			want:          []string{"routine/full-empty", "routine/full"},
-			wantStatsRead: []string{"full-empty", "full"},
+			want:          []string{"routine/" + idFullEmpty, "routine/" + idFull},
+			wantStatsRead: []string{idFullEmpty, idFull},
 		},
 		{
 			name:   "incremental backups, the empty ones too",
 			filter: service.NewIncrementalBackupFilter(routine),
 			want: []string{
-				"routine/incr-1", "routine/incr-2-empty", "routine/incr-3", "routine/incr-4-empty",
+				"routine/" + idIncr1, "routine/" + idIncr2Empty, "routine/" + idIncr3, "routine/" + idIncr4Empty,
 			},
-			wantStatsRead: []string{"incr-1", "incr-2-empty", "incr-3", "incr-4-empty"},
+			wantStatsRead: []string{idIncr1, idIncr2Empty, idIncr3, idIncr4Empty},
 		},
 		{
 			name:          "counts read only within the time bounds",
 			filter:        service.NewIncrementalBackupFilter(routine).WithFromTime(catalogAt(15)),
-			want:          []string{"routine/incr-2-empty", "routine/incr-3", "routine/incr-4-empty"},
-			wantStatsRead: []string{"incr-2-empty", "incr-3", "incr-4-empty"},
+			want:          []string{"routine/" + idIncr2Empty, "routine/" + idIncr3, "routine/" + idIncr4Empty},
+			wantStatsRead: []string{idIncr2Empty, idIncr3, idIncr4Empty},
 		},
 		{
 			name:          "last full backup",
 			filter:        service.NewFullBackupFilter(routine).Last(),
-			want:          []string{"routine/full"},
-			wantStatsRead: []string{"full"},
+			want:          []string{"routine/" + idFull},
+			wantStatsRead: []string{idFull},
 		},
 		{
 			name:          "last incremental backup, an empty one too",
 			filter:        service.NewIncrementalBackupFilter(routine).Last(),
-			want:          []string{"routine/incr-4-empty"},
-			wantStatsRead: []string{"incr-4-empty"},
+			want:          []string{"routine/" + idIncr4Empty},
+			wantStatsRead: []string{idIncr4Empty},
 		},
 		{
 			name:   "no last incremental backup out of the time bounds",
@@ -200,23 +218,24 @@ func TestCatalog_GetBackups(t *testing.T) {
 	}
 }
 
-// TestCatalog_AllBackups checks that every committed backup is listed and that no counts are read
-// for it.
+// TestCatalog_AllBackups checks that every committed backup with a job id is listed and that no
+// counts are read for it. A malformed id in a metadata file would name another folder.
 func TestCatalog_AllBackups(t *testing.T) {
 	t.Parallel()
 
 	source := &fakeSource{metadata: []listermodels.Metadata{
-		fullMetadata("full", "bar", catalogAt(0)),
-		incrMetadata("incr-empty", "bar", catalogAt(0), catalogAt(10)),
+		fullMetadata(idFull, "bar", catalogAt(0)),
+		incrMetadata(idIncrEmpty, "bar", catalogAt(0), catalogAt(10)),
 		{BackupID: "aborted", Namespace: "bar", Status: listermodels.BackupStatusAborted},
-		fullMetadata("full-baz", "baz", catalogAt(20)),
+		fullMetadata(idFullBaz, "baz", catalogAt(20)),
+		fullMetadata("../other/"+idFull, "bar", catalogAt(30)),
 	}}
 	routine := &model.BackupRoutine{Name: "routine", Storage: &model.S3Storage{}}
 
 	backups, err := source.catalog().AllBackups(t.Context(), routine.Storage, routine.Name)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"routine/full", "routine/incr-empty", "routine/full-baz"}, keys(backups))
+	assert.Equal(t, []string{"routine/" + idFull, "routine/" + idIncrEmpty, "routine/" + idFullBaz}, keys(backups))
 	assert.Empty(t, source.statsRead)
 }
 
@@ -240,9 +259,7 @@ func TestCatalog_Delete(t *testing.T) {
 		},
 		// Without a job id the key is the folder of all the routine's backups.
 		{name: "no job id", key: "routine/", wantErr: `"" is not a job id`},
-		{name: "a path for a job id", key: "routine/../other", wantErr: `"../other" is not a job id`},
-		{name: "a path ending in a job id", key: "routine/../other/" + fullID,
-			wantErr: `"../other/` + fullID + `" is not a job id`},
+		{name: "a path for a job id", key: "routine/../other", wantErr: `"other" is not a job id`},
 	}
 
 	for _, tt := range tests {
@@ -359,7 +376,7 @@ func TestCatalog_GetBackups_StatisticsFail(t *testing.T) {
 	t.Parallel()
 
 	source := &fakeSource{
-		metadata: []listermodels.Metadata{incrMetadata("incr", "bar", catalogAt(0), catalogAt(10))},
+		metadata: []listermodels.Metadata{incrMetadata(idIncr, "bar", catalogAt(0), catalogAt(10))},
 		statsErr: errors.New("storage down"),
 	}
 	routine := &model.BackupRoutine{Name: "routine", Storage: &model.S3Storage{}}
@@ -370,7 +387,7 @@ func TestCatalog_GetBackups_StatisticsFail(t *testing.T) {
 	} {
 		backups, err := source.catalog().GetBackups(t.Context(), filter)
 
-		require.EqualError(t, err, "failed to read the counts of server backup incr: storage down")
+		require.EqualError(t, err, "failed to read the counts of server backup "+idIncr+": storage down")
 		assert.Nil(t, backups)
 	}
 }
@@ -407,6 +424,59 @@ func TestCatalog_GetBackup(t *testing.T) {
 			assert.Equal(t, catalogAt(0), backup.From)
 			assert.Equal(t, catalogAt(10), backup.Created)
 			assert.Empty(t, source.statsRead, "restore reads no counts")
+		})
+	}
+}
+
+// s3ClientOf provides the one S3 client it holds.
+type s3ClientOf struct{ client *awsS3.Client }
+
+func (p s3ClientOf) GetClient(context.Context, *model.S3Storage) (*awsS3.Client, error) {
+	return p.client, nil
+}
+
+// TestListerOpener_Folder checks that a backup is read under the storage path and its folder.
+func TestListerOpener_Folder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		folder   string
+		wantPath string
+	}{
+		{name: "routine folder", folder: "routine", wantPath: "/bucket/backups/routine/" + fullID + "/metadata.json"},
+		{name: "nested folder", folder: "exports/q4", wantPath: "/bucket/backups/exports/q4/" + fullID + "/metadata.json"},
+		{name: "storage root", folder: "", wantPath: "/bucket/backups/" + fullID + "/metadata.json"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			requested := make(chan string, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				select {
+				case requested <- r.URL.Path:
+				default:
+				}
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(server.Close)
+
+			client := awsS3.New(awsS3.Options{
+				Region:       "us-east-1",
+				BaseEndpoint: aws.String(server.URL),
+				UsePathStyle: true,
+				Credentials:  credentials.NewStaticCredentialsProvider("key", "secret", ""),
+			})
+			st := &model.S3Storage{Bucket: "bucket", S3Region: "us-east-1", Path: "backups"}
+
+			source, err := newListerOpener(s3ClientOf{client}).open(t.Context(), st, tt.folder)
+			require.NoError(t, err)
+
+			_, err = source.GetMetadata(t.Context(), fullID)
+			require.Error(t, err, "the server holds no metadata")
+			assert.Equal(t, tt.wantPath, <-requested)
 		})
 	}
 }

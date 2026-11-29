@@ -147,16 +147,15 @@ func (c *catalog) AllBackups(ctx context.Context, st model.Storage, routineName 
 	return backups, err
 }
 
-// Delete removes the backup's folder, whose path is the key. A listed key is <routine>/<job id>,
-// where a routine's name is one path segment and the id comes from the backup's metadata file.
-// Delete refuses any other id: an empty id or a path would name a folder other than the backup's.
+// Delete removes the backup's folder, whose path is the key. It refuses a key that does not end
+// with a job id: without one, the key would name a folder that holds other backups.
 func (c *catalog) Delete(ctx context.Context, st model.Storage, key string) error {
-	routineName, jobID, _ := strings.Cut(key, "/")
+	folder, jobID := splitBackupKey(key)
 	if !asinfo.IsJobID(jobID) {
 		return fmt.Errorf("%q is not a job id", jobID)
 	}
 
-	lock := c.locks.Get(routineName)
+	lock := c.locks.Get(folder)
 	lock.Lock()
 	defer lock.Unlock()
 
@@ -164,7 +163,7 @@ func (c *catalog) Delete(ctx context.Context, st model.Storage, key string) erro
 		return err
 	}
 
-	slog.Info("Deleted server backup", slog.String("key", key), attr.Routine(routineName))
+	slog.Info("Deleted server backup", slog.String("key", key), attr.Routine(folder))
 
 	return nil
 }
@@ -188,9 +187,19 @@ func (c *catalog) listBackups(
 
 	backups := make([]model.BackupDetails, 0, len(all))
 	for _, metadata := range all {
-		if metadata.Status == listermodels.BackupStatusComplete {
-			backups = append(backups, toBackupDetails(metadata, st, routineName))
+		if metadata.Status != listermodels.BackupStatusComplete {
+			continue
 		}
+		// The id comes from the content of metadata.json, and a key built from anything but a job
+		// id would name another folder, which retention could then delete.
+		if !asinfo.IsJobID(metadata.BackupID) {
+			slog.Warn("Skipped server backup with a malformed id",
+				slog.String("id", metadata.BackupID), attr.Routine(routineName))
+
+			continue
+		}
+
+		backups = append(backups, toBackupDetails(metadata, st, routineName))
 	}
 
 	return source, backups, nil

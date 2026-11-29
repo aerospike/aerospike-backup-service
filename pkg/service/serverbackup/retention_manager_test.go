@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 	"github.com/stretchr/testify/assert"
@@ -43,15 +45,14 @@ func retentionRoutine(policy *model.RetentionPolicy) *model.BackupRoutine {
 }
 
 // TestRetentionManager_ApplyRetention checks that retention deletes what the rule expires, here
-// for a routine that no longer backs up baz, holds the routine while it lists and deletes, and
-// releases it afterwards.
+// for a routine that no longer backs up baz, write-locks backupReads while it lists and deletes,
+// and releases it afterwards.
 func TestRetentionManager_ApplyRetention(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
 	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
 	routine.Namespaces = []string{"bar"}
-	routineStorage := &collections.LockMap{}
-	lock := routineStorage.Get("routine")
+	lock := &sync.RWMutex{}
 	held := func() {
 		if lock.TryRLock() {
 			lock.RUnlock()
@@ -80,8 +81,8 @@ func TestRetentionManager_ApplyRetention(t *testing.T) {
 			})
 	}
 
-	require.NoError(t, NewRetentionManager(catalog, routineStorage).ApplyRetention(t.Context(), routine))
-	assert.True(t, lock.TryLock(), "the routine stayed locked after the cleanup")
+	require.NoError(t, NewRetentionManager(catalog, lock).ApplyRetention(t.Context(), routine))
+	assert.True(t, lock.TryLock(), "backupReads stayed locked after the cleanup")
 }
 
 // TestRetentionManager_OverTheCatalog runs retention over the real catalog: from the listed
@@ -110,7 +111,7 @@ func TestRetentionManager_OverTheCatalog(t *testing.T) {
 	operations.EXPECT().DeleteFolder(t.Context(), routine.Storage, "routine/"+oldFull).Return(nil)
 	operations.EXPECT().DeleteFolder(t.Context(), routine.Storage, "routine/"+oldIncr).Return(nil)
 
-	manager := NewRetentionManager(&catalog{sources: source, operations: operations}, &collections.LockMap{})
+	manager := NewRetentionManager(&catalog{sources: source, operations: operations}, &sync.RWMutex{})
 
 	require.NoError(t, manager.ApplyRetention(t.Context(), routine))
 	assert.Empty(t, source.statsRead)
@@ -121,26 +122,65 @@ func TestRetentionManager_NoPolicy(t *testing.T) {
 	t.Parallel()
 
 	for _, policy := range []*model.RetentionPolicy{nil, {}} {
-		manager := NewRetentionManager(NewMockCatalog(gomock.NewController(t)), &collections.LockMap{})
+		manager := NewRetentionManager(NewMockCatalog(gomock.NewController(t)), &sync.RWMutex{})
 
 		require.NoError(t, manager.ApplyRetention(t.Context(), retentionRoutine(policy)))
 	}
 }
 
-// TestRetentionManager_RestoreRunning checks that nothing is deleted while a restore holds the
-// routine's lock.
+// TestRetentionManager_RestoreRunning checks that nothing is deleted while a restore of any
+// backup holds backupReads.
 func TestRetentionManager_RestoreRunning(t *testing.T) {
 	t.Parallel()
 
-	routineStorage := &collections.LockMap{}
-	manager := NewRetentionManager(NewMockCatalog(gomock.NewController(t)), routineStorage)
+	backupReads := &sync.RWMutex{}
+	manager := NewRetentionManager(NewMockCatalog(gomock.NewController(t)), backupReads)
 
-	restore := routineStorage.Get("routine")
-	restore.RLock()
-	defer restore.RUnlock()
+	backupReads.RLock()
+	defer backupReads.RUnlock()
 
 	require.NoError(t, manager.ApplyRetention(t.Context(),
 		retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})))
+}
+
+// TestRetentionManager_OneRunAtATime checks that a run that finds another one deleting waits for
+// it to finish instead of skipping.
+func TestRetentionManager_OneRunAtATime(t *testing.T) {
+	t.Parallel()
+	catalog := NewMockCatalog(gomock.NewController(t))
+	manager := NewRetentionManager(catalog, &sync.RWMutex{})
+	policy := &model.RetentionPolicy{FullBackups: optional.Of(1)}
+	first, second := retentionRoutine(policy), retentionRoutine(policy)
+	second.Name = "second"
+
+	listing, release := make(chan struct{}), make(chan struct{})
+	var secondListed atomic.Bool
+	catalog.EXPECT().AllBackups(gomock.Any(), gomock.Any(), first.Name).DoAndReturn(
+		func(context.Context, model.Storage, string) ([]model.BackupDetails, error) {
+			close(listing)
+			<-release
+
+			return nil, nil
+		})
+	catalog.EXPECT().AllBackups(gomock.Any(), gomock.Any(), second.Name).DoAndReturn(
+		func(context.Context, model.Storage, string) ([]model.BackupDetails, error) {
+			secondListed.Store(true)
+
+			return nil, nil
+		})
+
+	done := make(chan error, 2)
+	go func() { done <- manager.ApplyRetention(t.Context(), first) }()
+	<-listing
+	go func() { done <- manager.ApplyRetention(t.Context(), second) }()
+
+	assert.Never(t, secondListed.Load, 100*time.Millisecond, 10*time.Millisecond,
+		"the second run listed while the first one held backupReads")
+	close(release)
+
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	assert.True(t, secondListed.Load(), "the second run skipped instead of waiting")
 }
 
 // TestRetentionManager_DeleteFails checks that a backup that cannot be deleted is reported and
@@ -149,7 +189,7 @@ func TestRetentionManager_DeleteFails(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
 	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
-	routineStorage := &collections.LockMap{}
+	backupReads := &sync.RWMutex{}
 
 	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return([]model.BackupDetails{
 		retentionFull("ful1", "bar", 0),
@@ -159,10 +199,10 @@ func TestRetentionManager_DeleteFails(t *testing.T) {
 	catalog.EXPECT().Delete(t.Context(), routine.Storage, "ful1").Return(errors.New("denied"))
 	catalog.EXPECT().Delete(t.Context(), routine.Storage, "ful2").Return(nil)
 
-	err := NewRetentionManager(catalog, routineStorage).ApplyRetention(t.Context(), routine)
+	err := NewRetentionManager(catalog, backupReads).ApplyRetention(t.Context(), routine)
 
 	require.EqualError(t, err, "failed to delete server backup ful1: denied")
-	assert.True(t, routineStorage.Get("routine").TryLock(), "the routine stayed locked after the cleanup")
+	assert.True(t, backupReads.TryLock(), "backupReads stayed locked after the cleanup")
 }
 
 // TestRetentionManager_ListFails checks that a listing that fails deletes nothing.
@@ -170,14 +210,14 @@ func TestRetentionManager_ListFails(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
 	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
-	routineStorage := &collections.LockMap{}
+	backupReads := &sync.RWMutex{}
 
 	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return(nil, errors.New("unreachable"))
 
-	err := NewRetentionManager(catalog, routineStorage).ApplyRetention(t.Context(), routine)
+	err := NewRetentionManager(catalog, backupReads).ApplyRetention(t.Context(), routine)
 
 	require.EqualError(t, err, "failed to list the backups of routine routine: unreachable")
-	assert.True(t, routineStorage.Get("routine").TryLock(), "the routine stayed locked after the cleanup")
+	assert.True(t, backupReads.TryLock(), "backupReads stayed locked after the cleanup")
 }
 
 func TestExpiredBackups(t *testing.T) {

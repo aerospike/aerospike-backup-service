@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 )
 
@@ -21,16 +21,20 @@ import (
 type retentionManager struct {
 	catalog Catalog
 
-	// Lock per routine. A restore holds it while the server reads the routine's backups, and a
-	// configuration retrieval while it reads a backup's files.
-	routineStorage *collections.LockMap
+	// backupReads is read-locked by every restore and configuration retrieval. Retention deletes
+	// only while it holds the write lock, so it never deletes a backup that is being read, however
+	// the reader names it.
+	backupReads *sync.RWMutex
+	// runs lets one retention run at a time, so that one run waits for another to finish instead of
+	// skipping on backupReads.
+	runs sync.Mutex
 }
 
 var _ service.BackupRetentionManager = (*retentionManager)(nil)
 
 // NewRetentionManager returns the BackupRetentionManager of the server backup mode.
-func NewRetentionManager(catalog Catalog, routineStorage *collections.LockMap) service.BackupRetentionManager {
-	return &retentionManager{catalog: catalog, routineStorage: routineStorage}
+func NewRetentionManager(catalog Catalog, backupReads *sync.RWMutex) service.BackupRetentionManager {
+	return &retentionManager{catalog: catalog, backupReads: backupReads}
 }
 
 func (m *retentionManager) ApplyRetention(ctx context.Context, routine *model.BackupRoutine) error {
@@ -39,14 +43,18 @@ func (m *retentionManager) ApplyRetention(ctx context.Context, routine *model.Ba
 		return nil
 	}
 
-	mu := m.routineStorage.Get(routine.Name)
-	if !mu.TryLock() {
-		slog.Info("Skipped retention: a restore, a configuration retrieval or another cleanup holds the routine",
+	m.runs.Lock()
+	defer m.runs.Unlock()
+
+	// A restore can run for hours, so retention skips rather than wait: a waiting writer would
+	// block every restore that starts after it.
+	if !m.backupReads.TryLock() {
+		slog.Info("Skipped retention: a restore or a configuration retrieval reads server backups",
 			attr.Routine(routine.Name))
 
 		return nil // The next full backup retries.
 	}
-	defer mu.Unlock()
+	defer m.backupReads.Unlock()
 
 	backups, err := m.catalog.AllBackups(ctx, routine.Storage, routine.Name)
 	if err != nil {
@@ -63,16 +71,15 @@ func (m *retentionManager) ApplyRetention(ctx context.Context, routine *model.Ba
 	return errs
 }
 
-// readLockRoutine read-locks the routine, so that retention deletes none of its backups, and
+// readLockBackups read-locks backupReads, so that retention deletes no backup meanwhile, and
 // returns the unlock. It logs when the caller has to wait for retention to finish.
-func readLockRoutine(routineStorage *collections.LockMap, routineName string, logger *slog.Logger) func() {
-	lock := routineStorage.Get(routineName)
-	if !lock.TryRLock() {
-		logger.Info("Waiting for retention of the routine to finish", attr.Routine(routineName))
-		lock.RLock()
+func readLockBackups(backupReads *sync.RWMutex, logger *slog.Logger) func() {
+	if !backupReads.TryRLock() {
+		logger.Info("Waiting for retention to finish")
+		backupReads.RLock()
 	}
 
-	return lock.RUnlock
+	return backupReads.RUnlock
 }
 
 // expiredBackups returns the backups the policy no longer keeps.

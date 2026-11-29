@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 )
 
 // configFolder is the folder of a server backup the nodes upload their configuration files to.
@@ -24,9 +24,9 @@ type configRetriever struct {
 	backupReader service.BackupReader
 	operations   storage.Operations
 
-	// Lock per routine. A retrieval read-locks it while it reads a backup's files, so that
-	// retention deletes none of them meanwhile.
-	routineStorage *collections.LockMap
+	// backupReads is shared with retention. A retrieval read-locks it while it reads a backup's
+	// files, so that retention deletes none of them meanwhile.
+	backupReads *sync.RWMutex
 }
 
 var _ service.ConfigRetriever = (*configRetriever)(nil)
@@ -35,9 +35,9 @@ var _ service.ConfigRetriever = (*configRetriever)(nil)
 func NewConfigRetriever(
 	backupReader service.BackupReader,
 	operations storage.Operations,
-	routineStorage *collections.LockMap,
+	backupReads *sync.RWMutex,
 ) service.ConfigRetriever {
-	return &configRetriever{backupReader: backupReader, operations: operations, routineStorage: routineStorage}
+	return &configRetriever{backupReader: backupReader, operations: operations, backupReads: backupReads}
 }
 
 // RetrieveConfiguration returns the configuration files of the routine's last full backup at or
@@ -46,7 +46,7 @@ func (r *configRetriever) RetrieveConfiguration(
 	ctx context.Context, routine *model.BackupRoutine, toTime time.Time,
 ) ([]byte, error) {
 	logger := slog.With(slog.String("label", "configuration retrieval"))
-	unlock := readLockRoutine(r.routineStorage, routine.Name, logger)
+	unlock := readLockBackups(r.backupReads, logger)
 	defer unlock()
 
 	backups, err := r.backupReader.GetBackups(ctx, service.NewFullBackupFilter(routine).WithToTime(toTime).Last())

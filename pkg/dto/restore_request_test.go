@@ -657,8 +657,8 @@ func TestRestoreTimestampRequest_ToModel_DisableReordering(t *testing.T) {
 	}{
 		{name: "server mode without disable-reordering", backupMode: model.BackupModeServer,
 			policy: BaseRestorePolicy{Mode: RestoreModeStrict}},
-		{name: "scan mode", backupMode: model.BackupModeScan, disableReordering: true},
-		{name: "server mode", backupMode: model.BackupModeServer, disableReordering: true,
+		{name: "scan mode with disable-reordering", backupMode: model.BackupModeScan, disableReordering: true},
+		{name: "server mode with disable-reordering", backupMode: model.BackupModeServer, disableReordering: true,
 			policy:  BaseRestorePolicy{Mode: RestoreModeStrict},
 			wantErr: `restore request sets disable-reordering, which backup-mode "server" does not support`},
 	}

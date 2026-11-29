@@ -53,9 +53,9 @@ func folderPath(storage *model.S3Storage, folder string) string {
 }
 
 // backupKey returns the key of a server backup: its folder, relative to the storage path, then
-// its job id. It does not clean the key, so that Delete sees a malformed id as it is.
+// its job id.
 func backupKey(folder, jobID string) string {
-	return strings.TrimPrefix(folder+"/"+jobID, "/")
+	return path.Join(folder, jobID)
 }
 
 // splitBackupKey splits the key of a server backup into its folder, empty at the root of the
