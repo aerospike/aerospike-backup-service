@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,8 +25,8 @@ type restoreManagerEnv struct {
 	clientManager *aerospike.MockClientManager
 	client        *aerospike.MockClient
 	infoClient    *aerospike.MockInfoGetter
-	// routineStorage holds the lock a restore shares with retention.
-	routineStorage *collections.LockMap
+	// backupReads is the lock a restore shares with retention.
+	backupReads *sync.RWMutex
 }
 
 func newRestoreManagerEnv(t *testing.T) *restoreManagerEnv {
@@ -41,15 +41,15 @@ func newRestoreManagerEnv(t *testing.T) *restoreManagerEnv {
 
 	clientManager := aerospike.NewMockClientManager(ctrl)
 	catalog := NewMockCatalog(ctrl)
-	routineStorage := &collections.LockMap{}
+	backupReads := &sync.RWMutex{}
 
 	return &restoreManagerEnv{
-		manager:        NewRestoreManager(clientManager, jobs, catalog, routineStorage, NewRestoreValidator()),
-		catalog:        catalog,
-		clientManager:  clientManager,
-		client:         client,
-		infoClient:     infoClient,
-		routineStorage: routineStorage,
+		manager:       NewRestoreManager(clientManager, jobs, catalog, backupReads, NewRestoreValidator()),
+		catalog:       catalog,
+		clientManager: clientManager,
+		client:        client,
+		infoClient:    infoClient,
+		backupReads:   backupReads,
 	}
 }
 
@@ -282,10 +282,10 @@ func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
 }
 
-// TestRestoreManager_HoldsRoutineStorage checks that a restore read-locks its routine from its
-// first catalog read until the server job ends, and releases it afterwards. A read lock lets
-// restores of one routine run side by side.
-func TestRestoreManager_HoldsRoutineStorage(t *testing.T) {
+// TestRestoreManager_HoldsBackupReads checks that a restore read-locks backupReads from its first
+// catalog read until the server job ends, and releases it afterwards. A read lock lets restores
+// run side by side.
+func TestRestoreManager_HoldsBackupReads(t *testing.T) {
 	t.Parallel()
 
 	full, incremental := chainOf("bar")
@@ -326,13 +326,13 @@ func TestRestoreManager_HoldsRoutineStorage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			env := newRestoreManagerEnv(t)
-			retention := env.routineStorage.Get("routine")
+			retention := env.backupReads
 			locked := func() {
 				if retention.TryLock() {
 					retention.Unlock() // else a restore that locks later blocks on it
-					assert.Fail(t, "the routine was not locked during the restore")
+					assert.Fail(t, "retention could delete during the restore")
 				}
-				if assert.True(t, retention.TryRLock(), "the restore write-locked the routine") {
+				if assert.True(t, retention.TryRLock(), "the restore write-locked backupReads") {
 					retention.RUnlock()
 				}
 			}
@@ -348,13 +348,13 @@ func TestRestoreManager_HoldsRoutineStorage(t *testing.T) {
 
 			env.waitForJob(t, tt.start(env, locked))
 
-			assert.True(t, retention.TryLock(), "the routine stayed locked after the restore")
+			assert.True(t, retention.TryLock(), "backupReads stayed locked after the restore")
 		})
 	}
 }
 
-// TestRestoreManager_WaitsForRetention checks that a restore that finds retention holding its
-// routine reads the catalog only once retention lets go.
+// TestRestoreManager_WaitsForRetention checks that a restore that finds retention deleting reads
+// the catalog only once retention lets go.
 func TestRestoreManager_WaitsForRetention(t *testing.T) {
 	t.Parallel()
 	env := newRestoreManagerEnv(t)
@@ -370,7 +370,7 @@ func TestRestoreManager_WaitsForRetention(t *testing.T) {
 	env.expectClient()
 	env.expectRestore(t, "bar", fullID)
 
-	retention := env.routineStorage.Get("routine")
+	retention := env.backupReads
 	retention.Lock()
 	jobID := env.manager.Restore(restoreRequestOf(backup))
 

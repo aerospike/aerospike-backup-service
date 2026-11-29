@@ -356,3 +356,54 @@ func TestCancelRestore_RaceCondition(t *testing.T) {
 	assert.Equal(t, model.RestoreCanceled, jobStatus.Status)
 	require.ErrorIs(t, jobStatus.Error, context.Canceled)
 }
+
+// TestRestore_HoldsBackupReads checks that a restore read-locks backupReads while it reads backups,
+// whatever backup it names, and releases it afterwards.
+func TestRestore_HoldsBackupReads(t *testing.T) {
+	storage := &model.LocalStorage{Path: "/backup/path"}
+
+	tests := []struct {
+		name  string
+		start func(env *testRestoreEnv) model.RestoreJobID
+	}{
+		{
+			name: "by path",
+			start: func(env *testRestoreEnv) model.RestoreJobID {
+				return env.restoreManager.Restore(
+					model.NewRestoreRequest(model.AerospikeCluster{}, model.RestorePolicy{}, storage, nil, "backup/1"))
+			},
+		},
+		{
+			name: "by time",
+			start: func(env *testRestoreEnv) model.RestoreJobID {
+				return env.restoreManager.RestoreByTime(&model.RestoreTimestampRequest{
+					RoutineName: "routine", Storage: storage, Time: time.Now(),
+				})
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := setupTestRestoreEnv(t)
+			env.expectSuccessfulClientInteraction(t)
+			env.mockBackupReader.EXPECT().GetBackups(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(context.Context, service.BackupFilter) ([]model.BackupDetails, error) {
+					if env.backupReads.TryLock() {
+						env.backupReads.Unlock()
+						assert.Fail(t, "retention could delete during the restore")
+					}
+
+					return nil, nil
+				}).MinTimes(1)
+			// The validator ends a restore by path once it has read the backups.
+			env.restoreValidator.EXPECT().ValidatePath(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return(errors.New("stop")).AnyTimes()
+
+			_, err := waitForRestore(t, env.restoreManager, tt.start(env))
+
+			require.NoError(t, err)
+			assert.True(t, env.backupReads.TryLock(), "backupReads stayed locked after the restore")
+		})
+	}
+}

@@ -4,13 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 )
 
 // RestoreExecutor restores one scan backup with backup-go.
@@ -24,11 +23,14 @@ type RestoreExecutor interface {
 type restoreManager struct {
 	*service.RestoreJobsHolder
 
-	executor       RestoreExecutor
-	backupReader   service.BackupReader
-	clientManager  aerospike.ClientManager
-	routineStorage *collections.LockMap
-	validator      RestoreValidator
+	executor      RestoreExecutor
+	backupReader  service.BackupReader
+	clientManager aerospike.ClientManager
+	validator     RestoreValidator
+
+	// backupReads is shared with retention. A restore read-locks it, so that retention deletes no
+	// backup while the restore reads it.
+	backupReads *sync.RWMutex
 }
 
 var _ service.RestoreManager = (*restoreManager)(nil)
@@ -39,7 +41,7 @@ func NewRestoreManager(
 	clientManager aerospike.ClientManager,
 	restoreJobs *service.RestoreJobsHolder,
 	backupReader service.BackupReader,
-	routineStorage *collections.LockMap,
+	backupReads *sync.RWMutex,
 	validator RestoreValidator,
 ) service.RestoreManager {
 	return &restoreManager{
@@ -47,7 +49,7 @@ func NewRestoreManager(
 		executor:          executor,
 		backupReader:      backupReader,
 		clientManager:     clientManager,
-		routineStorage:    routineStorage,
+		backupReads:       backupReads,
 		validator:         validator,
 	}
 }
@@ -79,15 +81,8 @@ func (m *restoreManager) restoreBackup(
 	}
 	defer m.clientManager.Close(client)
 
-	// Lock the routine storage from retention manager for the duration of restore.
-	// Restore holds RLock to allow concurrent restores for the same routine.
-	routineName, _, _ := strings.Cut(request.BackupDataPath, "/") // when restore by path routine is first segment
-	if routineName == "" {
-		routineName = request.BackupDataPath // fallback to full path
-	}
-	routineStorageLock := m.routineStorage.Get(routineName)
-	routineStorageLock.RLock()
-	defer routineStorageLock.RUnlock()
+	m.backupReads.RLock()
+	defer m.backupReads.RUnlock()
 
 	backups, err := m.backupReader.GetBackups(ctx, service.NewPathFilter(request.BackupDataPath, request.SourceStorage))
 	if err != nil {

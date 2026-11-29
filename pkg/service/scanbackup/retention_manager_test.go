@@ -1,13 +1,16 @@
 package scanbackup
 
 import (
+	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -23,7 +26,7 @@ func TestRetentionManager_FullBackupsOnly(t *testing.T) {
 		FullBackups: optional.Of(2),
 	})
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	fullBackups := []model.BackupDetails{
 		{
@@ -70,7 +73,7 @@ func TestRetentionManager_FullAndIncremental(t *testing.T) {
 		FullBackups: optional.Of(1),
 	})
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	fullBackups := []model.BackupDetails{
 		{
@@ -119,7 +122,7 @@ func TestRetentionManager_IncrementalPolicy(t *testing.T) {
 
 	catalog := NewMockBackupCatalog(ctrl)
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	fullBackups := []model.BackupDetails{
 		{BackupMetadata: model.BackupMetadata{Created: time.UnixMilli(1000)}}, // keep
@@ -160,7 +163,7 @@ func TestRetentionManager_NoPolicy(t *testing.T) {
 
 	routine := routineWithRetentionPolicy(nil)
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	err := retentionManager.ApplyRetention(t.Context(), routine)
 	require.NoError(t, err)
@@ -177,7 +180,7 @@ func TestRetentionManager_NoneToDelete(t *testing.T) {
 		FullBackups: optional.Of(5),
 	})
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	fullBackups := []model.BackupDetails{
 		{BackupMetadata: model.BackupMetadata{Created: time.UnixMilli(1000)}}, // keep
@@ -205,7 +208,7 @@ func TestRetentionManager_RetainZeroIncrementals(t *testing.T) {
 
 	catalog := NewMockBackupCatalog(ctrl)
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	// GetBackups is still called for full backups
 	catalog.EXPECT().GetBackups(t.Context(), service.NewFullBackupFilter(routine)).
@@ -235,7 +238,7 @@ func TestRetentionManager_RetainZeroIncrementalsKeepsTheIncrementalRoot(t *testi
 	})
 
 	catalog := NewMockBackupCatalog(ctrl)
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	catalog.EXPECT().GetBackups(t.Context(), service.NewFullBackupFilter(routine)).
 		Return([]model.BackupDetails{}, nil)
@@ -247,9 +250,9 @@ func TestRetentionManager_RetainZeroIncrementalsKeepsTheIncrementalRoot(t *testi
 	require.NoError(t, err)
 }
 
-// TestRetentionManager_ConcurrencyLock
-// tests that the concurrency lock prevents multiple retention jobs from running for the same routine.
-func TestRetentionManager_ConcurrencyLock(t *testing.T) {
+// TestRetentionManager_RestoreRunning checks that nothing is deleted while a restore of any
+// backup holds backupReads.
+func TestRetentionManager_RestoreRunning(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
@@ -258,17 +261,51 @@ func TestRetentionManager_ConcurrencyLock(t *testing.T) {
 
 	catalog := NewMockBackupCatalog(ctrl) // Expects no calls
 
-	storage := &collections.LockMap{}
-	retentionManager := NewBackupRetentionManager(catalog, storage)
+	backupReads := &sync.RWMutex{}
+	retentionManager := NewBackupRetentionManager(catalog, backupReads)
 
-	// Simulate lock being held by another process
-	mu := storage.Get(routineName)
-	mu.Lock()
-	defer mu.Unlock()
+	backupReads.RLock()
+	defer backupReads.RUnlock()
 
-	// This call should be skipped due to the lock
 	err := retentionManager.ApplyRetention(t.Context(), routine)
 	require.NoError(t, err)
+}
+
+// TestRetentionManager_OneRunAtATime checks that a run that finds another one deleting waits for
+// it to finish instead of skipping.
+func TestRetentionManager_OneRunAtATime(t *testing.T) {
+	catalog := NewMockBackupCatalog(gomock.NewController(t))
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
+	policy := &model.RetentionPolicy{FullBackups: optional.Of(1)}
+	first, second := routineWithRetentionPolicy(policy), routineWithRetentionPolicy(policy)
+	second.Name = "second"
+
+	listing, release := make(chan struct{}), make(chan struct{})
+	var secondListed atomic.Bool
+	catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, filter service.BackupFilter) ([]model.BackupDetails, error) {
+			if filter.(*service.RoutineFilter).RoutineName() == first.Name {
+				close(listing)
+				<-release
+			} else {
+				secondListed.Store(true)
+			}
+
+			return nil, nil
+		}).Times(2)
+
+	done := make(chan error, 2)
+	go func() { done <- retentionManager.ApplyRetention(t.Context(), first) }()
+	<-listing
+	go func() { done <- retentionManager.ApplyRetention(t.Context(), second) }()
+
+	assert.Never(t, secondListed.Load, 100*time.Millisecond, 10*time.Millisecond,
+		"the second run listed while the first one held backupReads")
+	close(release)
+
+	require.NoError(t, <-done)
+	require.NoError(t, <-done)
+	assert.True(t, secondListed.Load(), "the second run skipped instead of waiting")
 }
 
 // TestRetentionManager_PolicyWithNilCounts
@@ -280,7 +317,7 @@ func TestRetentionManager_PolicyWithNilCounts(t *testing.T) {
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{})
 
-	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
+	retentionManager := NewBackupRetentionManager(catalog, &sync.RWMutex{})
 
 	err := retentionManager.ApplyRetention(t.Context(), routine)
 	require.NoError(t, err)

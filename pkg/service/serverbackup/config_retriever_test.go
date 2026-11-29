@@ -6,13 +6,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -57,15 +57,15 @@ func TestConfigRetriever(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ctrl := gomock.NewController(t)
-			routineStorage := &collections.LockMap{}
-			retention := routineStorage.Get("routine")
-			// held checks that the retrieval holds a read lock on the routine.
+			backupReads := &sync.RWMutex{}
+			retention := backupReads
+			// held checks that the retrieval holds a read lock on backupReads.
 			held := func() {
 				if retention.TryLock() {
 					retention.Unlock() // else a retrieval that locks later blocks on it
 					assert.Fail(t, "retention could delete the backup being read")
 				}
-				if assert.True(t, retention.TryRLock(), "the retrieval write-locked the routine") {
+				if assert.True(t, retention.TryRLock(), "the retrieval write-locked backupReads") {
 					retention.RUnlock()
 				}
 			}
@@ -91,10 +91,10 @@ func TestConfigRetriever(t *testing.T) {
 					return []byte(files[file]), nil
 				}).Times(len(tt.keys))
 
-			archive, err := NewConfigRetriever(backupReader, operations, routineStorage).
+			archive, err := NewConfigRetriever(backupReader, operations, backupReads).
 				RetrieveConfiguration(t.Context(), routine, toTime)
 
-			assert.True(t, retention.TryLock(), "the routine stayed locked after the retrieval")
+			assert.True(t, retention.TryLock(), "backupReads stayed locked after the retrieval")
 
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, model.ErrNotFound)
@@ -123,7 +123,7 @@ func TestConfigRetriever_ReadFails(t *testing.T) {
 	operations.EXPECT().ReadFileNames(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, errors.New("storage down"))
 
-	_, err := NewConfigRetriever(backupReader, operations, &collections.LockMap{}).
+	_, err := NewConfigRetriever(backupReader, operations, &sync.RWMutex{}).
 		RetrieveConfiguration(t.Context(), routine, time.Now())
 
 	require.EqualError(t, err,

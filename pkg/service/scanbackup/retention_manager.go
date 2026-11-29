@@ -4,32 +4,36 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 )
 
 type backupRetentionManager struct {
 	catalog BackupCatalog
 
-	// Lock per routine. The restore service reads backup data,
-	// while the retention manager deletes backup data.
-	// Locks are required to avoid race conditions.
-	routineStorage *collections.LockMap
+	// backupReads is read-locked by every restore. Retention deletes only while it holds the write
+	// lock, so it never deletes a backup that is being read, however the restore names it.
+	backupReads *sync.RWMutex
+	// runs lets one retention run at a time, so that one run waits for another to finish instead of
+	// skipping on backupReads.
+	runs sync.Mutex
 }
 
 var _ service.BackupRetentionManager = (*backupRetentionManager)(nil)
 
 func NewBackupRetentionManager(
 	catalog BackupCatalog,
-	routineStorage *collections.LockMap,
+	backupReads *sync.RWMutex,
 ) service.BackupRetentionManager {
 	return &backupRetentionManager{
-		catalog:        catalog,
-		routineStorage: routineStorage,
+		catalog:     catalog,
+		backupReads: backupReads,
 	}
 }
 
@@ -39,11 +43,17 @@ func (e *backupRetentionManager) ApplyRetention(ctx context.Context, routine *mo
 		return nil // Retention policy is not enabled, do nothing.
 	}
 
-	mu := e.routineStorage.Get(routine.Name)
-	if !mu.TryLock() { // retention uses Lock to exclude restores while deleting.
-		return nil // If delete or restore operation already in progress, skip this iteration.
+	e.runs.Lock()
+	defer e.runs.Unlock()
+
+	// A restore can run for hours, so retention skips rather than wait: a waiting writer would
+	// block every restore that starts after it.
+	if !e.backupReads.TryLock() {
+		slog.Info("Skipped retention: a restore reads backups", attr.Routine(routine.Name))
+
+		return nil // The next full backup retries.
 	}
-	defer mu.Unlock()
+	defer e.backupReads.Unlock()
 
 	fullBackups, err := e.catalog.GetBackups(ctx, service.NewFullBackupFilter(routine))
 	if err != nil {

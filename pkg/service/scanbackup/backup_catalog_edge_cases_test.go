@@ -3,19 +3,19 @@ package scanbackup
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-var testLockMap collections.LockMap
+var testBackupReads sync.RWMutex
 
 func newLocalTestCatalog(t *testing.T) (BackupCatalog, *model.LocalStorage, string) {
 	t.Helper()
@@ -60,7 +60,7 @@ func TestRetention_DuplicateTimestampDeleteIsIdempotentOnLocal(t *testing.T) {
 	writeTestMetadata(t, root, "r", model.BackupTypeFull, ts2, "ns1", time.Time{}, 1)
 	writeTestMetadata(t, root, "r", model.BackupTypeFull, ts2, "ns2", time.Time{}, 1)
 
-	rm := NewBackupRetentionManager(catalog, &testLockMap)
+	rm := NewBackupRetentionManager(catalog, &testBackupReads)
 	require.NoError(t, rm.ApplyRetention(t.Context(), routine))
 
 	_, err := os.Stat(filepath.Join(root, "r", "backup", "1700000000000"))

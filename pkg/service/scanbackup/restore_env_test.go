@@ -2,13 +2,13 @@ package scanbackup
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 )
@@ -53,6 +53,8 @@ type testRestoreEnv struct {
 	jobsHolder        *service.RestoreJobsHolder
 	restoreValidator  *MockRestoreValidator
 	restoreManager    service.RestoreManager
+	// backupReads is the lock a restore shares with retention.
+	backupReads *sync.RWMutex
 }
 
 // setupTestRestoreEnv initializes the test environment.
@@ -67,12 +69,13 @@ func setupTestRestoreEnv(t *testing.T) *testRestoreEnv {
 	restoreJobsHolder := service.NewRestoreJobsHolder()
 	validator := NewMockRestoreValidator(ctrl)
 
+	backupReads := &sync.RWMutex{}
 	restoreManager := NewRestoreManager(
 		mockRestore,
 		mockClientManager,
 		restoreJobsHolder,
 		mockBackupReader,
-		&collections.LockMap{},
+		backupReads,
 		validator,
 	)
 
@@ -85,6 +88,7 @@ func setupTestRestoreEnv(t *testing.T) *testRestoreEnv {
 		restoreValidator:  validator,
 		restoreManager:    restoreManager,
 		infoGetter:        infoGetter,
+		backupReads:       backupReads,
 	}
 }
 

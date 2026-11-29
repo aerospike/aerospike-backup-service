@@ -38,11 +38,8 @@ func (m *restoreManager) restoreToTime(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	// Lock the routine storage from retention manager for the duration of restore.
-	// Restore holds RLock to allow concurrent restores for the same routine.
-	routineStorageLock := m.routineStorage.Get(request.RoutineName)
-	routineStorageLock.RLock()
-	defer routineStorageLock.RUnlock()
+	m.backupReads.RLock()
+	defer m.backupReads.RUnlock()
 
 	chains, err := service.FindRestoreChains(ctx, m.backupReader, request)
 	if err != nil {
