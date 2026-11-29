@@ -53,6 +53,11 @@ func newRestoreManagerEnv(t *testing.T) *restoreManagerEnv {
 	}
 }
 
+// expectBackups expects the routine's backups to be listed once, for a restore by time.
+func (e *restoreManagerEnv) expectBackups(backups ...model.BackupDetails) {
+	e.catalog.EXPECT().AllBackups(gomock.Any(), backups[0].Storage, "routine").Return(backups, nil)
+}
+
 // expectClient expects the destination cluster to be connected to once, and released.
 func (e *restoreManagerEnv) expectClient() {
 	e.clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(e.client, nil)
@@ -216,10 +221,7 @@ func TestRestoreManager_RestoreByTime(t *testing.T) {
 	env := newRestoreManagerEnv(t)
 
 	full, incremental := chainOf("bar")
-	gomock.InOrder(
-		env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).Return([]model.BackupDetails{full}, nil),
-		env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).Return([]model.BackupDetails{incremental}, nil),
-	)
+	env.expectBackups(full, incremental)
 	env.expectClient()
 	env.expectRestore(t, "bar", fullID+","+incr1ID)
 
@@ -236,12 +238,7 @@ func TestRestoreManager_RestoreByTime_NamespaceFails(t *testing.T) {
 
 	barFull, barIncremental := chainOf("bar")
 	bazFull, bazIncremental := chainOf("baz")
-	gomock.InOrder(
-		env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).
-			Return([]model.BackupDetails{barFull, bazFull}, nil),
-		env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).
-			Return([]model.BackupDetails{barIncremental, bazIncremental}, nil),
-	)
+	env.expectBackups(barFull, bazFull, barIncremental, bazIncremental)
 	env.expectClient()
 	env.expectStart(t, "bar", fullID+","+incr1ID, "", errors.New("refused"))
 	env.expectRestore(t, "baz", fullID+","+incr1ID)
@@ -252,6 +249,37 @@ func TestRestoreManager_RestoreByTime_NamespaceFails(t *testing.T) {
 	assert.Equal(t, model.RestoreFailure, status.Status)
 	require.EqualError(t, status.Error,
 		"failed to restore routine routine, namespace bar by timestamp: failed to start server restore: refused")
+}
+
+// TestRestoreManager_RestoreByTime_ChainTooLong checks that a restore is refused before any job
+// starts, and before the destination is connected to, when one namespace's chain is longer than
+// the server restores in one job, even though the other namespace's chain is short.
+func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	barFull, barIncremental := chainOf("bar")
+	bazFull, _ := chainOf("baz")
+	// Each incremental starts where the previous one ended, so none covers another.
+	bazIncrementals := make([]model.BackupDetails, model.MaxServerRestoreChain)
+	from := bazFull.Created
+	for i := range bazIncrementals {
+		incremental := chainBackup(fmt.Sprintf("261020T09%04d-aaaa", i))
+		incremental.Namespace = "baz"
+		incremental.From = from
+		incremental.Created = from.Add(time.Second)
+		bazIncrementals[i] = incremental
+		from = incremental.Created
+	}
+
+	env.expectBackups(append([]model.BackupDetails{barFull, bazFull, barIncremental}, bazIncrementals...)...)
+
+	jobID := env.manager.RestoreByTime(restoreAfter(barIncremental))
+
+	status := env.waitForJob(t, jobID)
+	assert.Equal(t, model.RestoreFailure, status.Status)
+	require.EqualError(t, status.Error,
+		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
 }
 
 // TestRestoreManager_HoldsRoutineStorage checks that a restore read-locks its routine from its
@@ -282,15 +310,12 @@ func TestRestoreManager_HoldsRoutineStorage(t *testing.T) {
 		{
 			name: "by time",
 			start: func(env *restoreManagerEnv, locked func()) model.RestoreJobID {
-				gomock.InOrder(
-					env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).DoAndReturn(
-						func(context.Context, service.BackupFilter) ([]model.BackupDetails, error) {
-							locked()
+				env.catalog.EXPECT().AllBackups(gomock.Any(), full.Storage, "routine").DoAndReturn(
+					func(context.Context, model.Storage, string) ([]model.BackupDetails, error) {
+						locked()
 
-							return []model.BackupDetails{full}, nil
-						}),
-					env.catalog.EXPECT().GetBackups(gomock.Any(), gomock.Any()).Return([]model.BackupDetails{incremental}, nil),
-				)
+						return []model.BackupDetails{full, incremental}, nil
+					})
 
 				return env.manager.RestoreByTime(restoreAfter(incremental))
 			},

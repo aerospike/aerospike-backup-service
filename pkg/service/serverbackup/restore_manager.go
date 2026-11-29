@@ -50,7 +50,7 @@ func NewRestoreManager(
 
 // Restore starts, in the background, the restore of the one backup the request names by its key.
 func (m *restoreManager) Restore(request *model.RestoreRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob(request.BackupDataPath)
+	jobID, ctx := m.NewJob()
 
 	logger := slog.With(slog.Any("jobId", jobID))
 	logger.Info("New restore job", slog.Any("path", request.BackupDataPath))
@@ -102,7 +102,7 @@ func (m *restoreManager) restoreBackup(
 // RestoreByTime starts, in the background, the restore of the routine's namespaces to the
 // request's time. The chain of each namespace is restored by one server restore job.
 func (m *restoreManager) RestoreByTime(request *model.RestoreTimestampRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob(request.RoutineName)
+	jobID, ctx := m.NewJob()
 
 	logger := slog.With(slog.Any("jobId", jobID))
 	logger.Info("New restore by time job",
@@ -125,8 +125,18 @@ func (m *restoreManager) restoreToTime(
 	unlock := readLockRoutine(m.routineStorage, request.RoutineName, logger)
 	defer unlock()
 
-	chains, err := service.FindRestoreChains(ctx, m.catalog, request)
+	// Restore reads no counts, so the chains are built from one listing of the routine's backups.
+	backups, err := m.catalog.AllBackups(ctx, request.Storage, request.RoutineName)
 	if err != nil {
+		return fmt.Errorf("failed to read the backups of routine %s: %w", request.RoutineName, err)
+	}
+
+	chains, err := service.RestoreChains(backups, request.Time)
+	if err != nil {
+		return err
+	}
+
+	if err := checkChainLengths(chains); err != nil {
 		return err
 	}
 
@@ -149,8 +159,8 @@ func (m *restoreManager) restoreToTime(
 		errs error
 	)
 
-	// Every namespace is restored, even when another one fails, so that a retry needs to cover
-	// only the failed ones.
+	// Every namespace is restored, even when another one fails: stopping the others would leave
+	// them partly restored.
 	for namespace, chain := range chains {
 		wg.Go(func() {
 			nsLogger := logger.With(slog.String("namespace", namespace))
@@ -170,6 +180,19 @@ func (m *restoreManager) restoreToTime(
 	wg.Wait()
 
 	return errs
+}
+
+// checkChainLengths refuses a restore whose chain is longer than the server restores in one job,
+// before any job starts, so that no namespace is restored while another is refused.
+func checkChainLengths(chains map[string]service.RestoreChain) error {
+	for namespace, chain := range chains {
+		if length := len(chain.Backups()); length > model.MaxServerRestoreChain {
+			return fmt.Errorf("restore chain of namespace %s has %d backups, the server restores at most %d in one job",
+				namespace, length, model.MaxServerRestoreChain)
+		}
+	}
+
+	return nil
 }
 
 // restoreChain runs one server restore job that applies backups, the backups of one namespace
