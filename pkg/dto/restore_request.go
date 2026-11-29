@@ -20,7 +20,6 @@ type RestoreRequest struct {
 	// You can obtain this value by:
 	// - Browsing the storage UI, or
 	// - Reading the `key` field in the response from GET `v1/backups/full/{routine}`
-	// In the server backup mode, the path ends with the backup's job id, e.g. `daily/260316T142035-k3f9`.
 	BackupDataPath Path `json:"backup-data-path" validate:"required"`
 }
 

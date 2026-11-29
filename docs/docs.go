@@ -3278,7 +3278,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "backup-data-path": {
-                    "description": "Path to the data from storage root.\nThis path is relative to the storage ` + "`" + `path` + "`" + `.\nYou can obtain this value by:\n- Browsing the storage UI, or\n- Reading the ` + "`" + `key` + "`" + ` field in the response from GET ` + "`" + `v1/backups/full/{routine}` + "`" + `\nIn the server backup mode, the path ends with the backup's job id, e.g. ` + "`" + `daily/260316T142035-k3f9` + "`" + `.",
+                    "description": "Path to the data from storage root.\nThis path is relative to the storage ` + "`" + `path` + "`" + `.\nYou can obtain this value by:\n- Browsing the storage UI, or\n- Reading the ` + "`" + `key` + "`" + ` field in the response from GET ` + "`" + `v1/backups/full/{routine}` + "`" + `",
                     "type": "string"
                 },
                 "destination": {
