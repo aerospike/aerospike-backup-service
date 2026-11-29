@@ -23,8 +23,8 @@ type restoreManager struct {
 	catalog       Catalog
 	validator     RestoreValidator
 
-	// Lock per routine. A restore read-locks it, so that retention deletes none of the routine's
-	// backups while the server reads them.
+	// Lock per routine, shared with retention. A restore read-locks it, so that retention deletes
+	// none of the routine's backups while the server reads them.
 	routineStorage *collections.LockMap
 }
 
@@ -69,12 +69,9 @@ func (m *restoreManager) restoreBackup(
 	logger *slog.Logger,
 ) error {
 	key := request.BackupDataPath
-	routineName, _, err := parseBackupKey(key)
-	if err != nil {
-		return err
-	}
-
-	unlock := readLockRoutine(m.routineStorage, routineName, logger)
+	// The folder of a backup ABS made is its routine's, which retention locks.
+	folder, _ := splitBackupKey(key)
+	unlock := readLockRoutine(m.routineStorage, folder, logger)
 	defer unlock()
 
 	details, err := m.catalog.GetBackup(ctx, request.SourceStorage, key)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"path"
 	"strings"
 	"sync/atomic"
 
@@ -27,13 +26,13 @@ func startRestore(
 	backups []model.BackupDetails,
 	logger *slog.Logger,
 ) (*restoreJob, error) {
-	// A key is <routine>/<job id>, and a chain is backed up by one routine. A backup's id is the
-	// id of the server job that wrote it.
+	// The backups of a chain share a folder. A backup's id is the id of the server job that wrote it.
 	first := backups[0]
-	routineName := path.Dir(first.Key)
+	folder, _ := splitBackupKey(first.Key)
 	backupIDs := make([]string, 0, len(backups))
 	for _, b := range backups {
-		backupIDs = append(backupIDs, path.Base(b.Key))
+		_, jobID := splitBackupKey(b.Key)
+		backupIDs = append(backupIDs, jobID)
 	}
 
 	// The DTO layer rejects a namespace mapping, so the job restores into the backup's namespace.
@@ -43,7 +42,7 @@ func startRestore(
 		SetList:   strings.Join(policy.SetList, ","),
 		NoIndexes: policy.NoIndexes,
 		NoUDFs:    policy.NoUdfs,
-	}, first.Storage, routineName)
+	}, first.Storage, folder)
 	if err != nil {
 		return nil, err
 	}
