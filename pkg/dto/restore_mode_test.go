@@ -165,14 +165,15 @@ func TestValidateBackupKey(t *testing.T) {
 		key        string
 		wantErr    bool
 	}{
-		{name: "server mode key", backupMode: model.BackupModeServer, key: "daily/260316T142035-k3f9"},
+		{name: "server mode routine folder", backupMode: model.BackupModeServer, key: "daily/260316T142035-k3f9"},
+		{name: "server mode nested folder", backupMode: model.BackupModeServer,
+			key: "exports/q4/260316T142035-k3f9"},
+		{name: "server mode storage root", backupMode: model.BackupModeServer, key: "260316T142035-k3f9"},
 		{name: "scan mode path", backupMode: model.BackupModeScan, key: "daily/backup/1739538000000/data"},
-		{name: "server mode routine only", backupMode: model.BackupModeServer, key: "daily", wantErr: true},
-		{name: "server mode no routine", backupMode: model.BackupModeServer, key: "/260316T142035-k3f9",
-			wantErr: true},
+		{name: "server mode folder only", backupMode: model.BackupModeServer, key: "daily", wantErr: true},
 		{name: "server mode malformed job id", backupMode: model.BackupModeServer, key: "daily/backup",
 			wantErr: true},
-		{name: "server mode nested path", backupMode: model.BackupModeServer,
+		{name: "server mode path inside a backup", backupMode: model.BackupModeServer,
 			key: "daily/260316T142035-k3f9/bar", wantErr: true},
 	}
 
@@ -187,7 +188,7 @@ func TestValidateBackupKey(t *testing.T) {
 			err := validateBackupKey(tt.key, config)
 			if tt.wantErr {
 				require.ErrorIs(t, err, errInvalidValue)
-				require.ErrorContains(t, err, "is not a server backup key")
+				require.ErrorContains(t, err, "does not end with a server backup job id")
 				return
 			}
 

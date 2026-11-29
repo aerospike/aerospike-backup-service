@@ -2,7 +2,7 @@ package dto
 
 import (
 	"fmt"
-	"strings"
+	"path"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
@@ -56,19 +56,15 @@ func validateRestoreStorage(storage model.Storage, config *model.Config) error {
 		errInvalidValue, model.BackupModeServer)
 }
 
-// validateBackupKey checks that a server-side restore names its backup by the key the backup
-// listing returns, <routine>/<job id>. A scan restore names a path in storage.
+// validateBackupKey checks that a server-side restore names a backup that backup-go made, by ABS
+// or absctl: a path that ends with its job id. Validate has already made the path canonical. A
+// scan restore names a path in storage.
 func validateBackupKey(key string, config *model.Config) error {
-	if !config.IsServerBackupMode() {
+	if !config.IsServerBackupMode() || asinfo.IsJobID(path.Base(key)) {
 		return nil
 	}
 
-	routineName, jobID, _ := strings.Cut(key, "/")
-	if routineName != "" && asinfo.IsJobID(jobID) {
-		return nil
-	}
-
-	return fmt.Errorf("%w: backup-data-path %q is not a server backup key: want <routine>/<job id>",
+	return fmt.Errorf("%w: backup-data-path %q does not end with a server backup job id",
 		errInvalidValue, key)
 }
 

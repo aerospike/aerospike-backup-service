@@ -84,6 +84,47 @@ func TestStartRestore(t *testing.T) {
 	}
 }
 
+// TestStartRestore_Folder checks that the server is pointed at the folder of the backup's key,
+// relative to the storage path.
+func TestStartRestore_Folder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		storagePath string
+		key         string
+		wantPath    string
+	}{
+		{name: "routine folder", storagePath: "backups", key: "routine/" + fullID, wantPath: "backups/routine"},
+		{name: "nested folder", storagePath: "backups", key: "exports/q4/" + fullID, wantPath: "backups/exports/q4"},
+		{name: "storage root", storagePath: "backups", key: fullID, wantPath: "backups"},
+		{name: "bucket root", key: fullID, wantPath: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctrl := gomock.NewController(t)
+
+			infoClient := aerospike.NewMockInfoGetter(ctrl)
+			infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, request *infomodels.RequestRestore) (string, error) {
+					assert.Equal(t, tt.wantPath, request.Path)
+					assert.Equal(t, fullID, request.BackupIDs)
+
+					return restoreJobID, nil
+				})
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(completeStatus, nil)
+
+			backup := chainBackup(fullID)
+			backup.Key = tt.key
+			backup.Storage = &model.S3Storage{Bucket: "bucket", S3Region: "us-east-1", Path: tt.storagePath}
+
+			startAndWait(t, infoClient, strictPolicy, backup)
+		})
+	}
+}
+
 func TestStartRestore_SkipsIndexesAndUDFs(t *testing.T) {
 	t.Parallel()
 	ctrl := gomock.NewController(t)

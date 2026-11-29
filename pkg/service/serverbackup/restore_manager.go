@@ -69,12 +69,9 @@ func (m *restoreManager) restoreBackup(
 	logger *slog.Logger,
 ) error {
 	key := request.BackupDataPath
-	routineName, _, err := parseBackupKey(key)
-	if err != nil {
-		return err
-	}
-
-	unlock := readLockRoutine(m.routineStorage, routineName, logger)
+	// The folder of a backup ABS made is its routine's, which retention locks.
+	folder, _ := splitBackupKey(key)
+	unlock := readLockRoutine(m.routineStorage, folder, logger)
 	defer unlock()
 
 	details, err := m.catalog.GetBackup(ctx, request.SourceStorage, key)

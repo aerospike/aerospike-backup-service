@@ -54,9 +54,10 @@ type backupSource interface {
 	GetStatistics(ctx context.Context, backupID string) (listermodels.Statistics, error)
 }
 
-// sourceOpener opens the source of a routine's backups in storage.
+// sourceOpener opens the source of the backups in a folder of storage. A routine's folder is
+// named after it.
 type sourceOpener interface {
-	open(ctx context.Context, st model.Storage, routineName string) (backupSource, error)
+	open(ctx context.Context, st model.Storage, folder string) (backupSource, error)
 }
 
 // catalog takes a lock per routine, so that no read of a routine's backups overlaps the deletion
@@ -115,16 +116,13 @@ func (c *catalog) getRoutineBackups(ctx context.Context, filter *service.Routine
 }
 
 func (c *catalog) GetBackup(ctx context.Context, st model.Storage, key string) (model.BackupDetails, error) {
-	routineName, jobID, err := parseBackupKey(key)
-	if err != nil {
-		return model.BackupDetails{}, err
-	}
+	folder, jobID := splitBackupKey(key)
 
-	lock := c.locks.Get(routineName)
+	lock := c.locks.Get(folder)
 	lock.RLock()
 	defer lock.RUnlock()
 
-	source, err := c.sources.open(ctx, st, routineName)
+	source, err := c.sources.open(ctx, st, folder)
 	if err != nil {
 		return model.BackupDetails{}, err
 	}
@@ -134,7 +132,7 @@ func (c *catalog) GetBackup(ctx context.Context, st model.Storage, key string) (
 		return model.BackupDetails{}, fmt.Errorf("failed to read server backup metadata: %w", err)
 	}
 
-	return toBackupDetails(metadata, st, routineName), nil
+	return toBackupDetails(metadata, st, folder), nil
 }
 
 func (c *catalog) AllBackups(ctx context.Context, st model.Storage, routineName string) ([]model.BackupDetails, error) {
@@ -149,13 +147,10 @@ func (c *catalog) AllBackups(ctx context.Context, st model.Storage, routineName 
 
 // Delete removes the backup's folder, whose path is the key. It refuses a key whose job id is
 // malformed, because a listed key takes its id from the content of the backup's metadata file.
-// Anything but a job id there, such as an empty id, would name a folder that holds other backups.
+// Anything but a job id there, such as an empty id or a path, would name a folder that holds
+// other backups. A listed key is <routine>/<job id>, and a routine's name is one path segment.
 func (c *catalog) Delete(ctx context.Context, st model.Storage, key string) error {
-	routineName, jobID, err := parseBackupKey(key)
-	if err != nil {
-		return err
-	}
-
+	routineName, jobID, _ := strings.Cut(key, "/")
 	if !asinfo.IsJobID(jobID) {
 		return fmt.Errorf("%q is not a job id", jobID)
 	}
@@ -200,7 +195,7 @@ func (c *catalog) listBackups(
 	return source, backups, nil
 }
 
-// listerOpener opens a lister of a routine's server backups in S3 storage.
+// listerOpener opens a lister of the server backups in a folder of S3 storage.
 type listerOpener struct {
 	s3Clients S3ClientProvider
 }
@@ -209,7 +204,7 @@ func newListerOpener(s3Clients S3ClientProvider) sourceOpener {
 	return listerOpener{s3Clients: s3Clients}
 }
 
-func (o listerOpener) open(ctx context.Context, st model.Storage, routineName string) (backupSource, error) {
+func (o listerOpener) open(ctx context.Context, st model.Storage, folder string) (backupSource, error) {
 	s3Storage, err := toS3Storage(st)
 	if err != nil {
 		return nil, err
@@ -221,14 +216,14 @@ func (o listerOpener) open(ctx context.Context, st model.Storage, routineName st
 	}
 
 	return lister.NewLister(
-		client, s3Storage.Bucket, routinePath(s3Storage, routineName), lister.WithLogger(slog.Default()),
+		client, s3Storage.Bucket, folderPath(s3Storage, folder), lister.WithLogger(slog.Default()),
 	), nil
 }
 
-// toBackupDetails converts server metadata to the details of a backup of the routine, keyed by
-// its routine and job id, without its counts. Its lower time bound, From, is what makes it
+// toBackupDetails converts server metadata to the details of a backup in the folder, keyed by
+// its folder and job id, without its counts. Its lower time bound, From, is what makes it
 // incremental.
-func toBackupDetails(metadata listermodels.Metadata, st model.Storage, routineName string) model.BackupDetails {
+func toBackupDetails(metadata listermodels.Metadata, st model.Storage, folder string) model.BackupDetails {
 	var from time.Time
 	if metadata.ModifiedAfterUnixS != 0 {
 		from = time.Unix(metadata.ModifiedAfterUnixS, 0).UTC()
@@ -243,18 +238,14 @@ func toBackupDetails(metadata listermodels.Metadata, st model.Storage, routineNa
 			Compression: model.CompressionModeNone,
 			Encryption:  model.EncryptionModeNone,
 		},
-		backupKey(routineName, metadata.BackupID),
+		backupKey(folder, metadata.BackupID),
 		st,
 	)
 }
 
 // withStatistics sets the counts of the backup from source.
 func withStatistics(ctx context.Context, source backupSource, backup *model.BackupDetails) error {
-	_, jobID, err := parseBackupKey(backup.Key)
-	if err != nil {
-		return err
-	}
-
+	_, jobID := splitBackupKey(backup.Key)
 	stats, err := source.GetStatistics(ctx, jobID)
 	if err != nil {
 		return fmt.Errorf("failed to read the counts of server backup %s: %w", jobID, err)

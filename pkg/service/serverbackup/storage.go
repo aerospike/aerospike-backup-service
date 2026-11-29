@@ -22,14 +22,15 @@ func toS3Storage(storage model.Storage) (*model.S3Storage, error) {
 	return s3Storage, nil
 }
 
-// withStorage returns common with the S3 location of the routine's backups in storage: a folder
-// of their own, as in scan mode, so that routines sharing a storage never see each other's
-// backups. It carries no credentials: each node resolves its own through the AWS default
-// credential chain, with the storage's profile.
+// withStorage returns common with the S3 location of the server backups in a folder of storage,
+// relative to its path. ABS keeps each routine's backups in a folder named after it, as in scan
+// mode, so that routines sharing a storage never see each other's backups. It carries no
+// credentials: each node resolves its own through the AWS default credential chain, with the
+// storage's profile.
 func withStorage(
 	common infomodels.RequestCommon,
 	storage model.Storage,
-	routineName string,
+	folder string,
 ) (infomodels.RequestCommon, error) {
 	s3Storage, err := toS3Storage(storage)
 	if err != nil {
@@ -37,7 +38,7 @@ func withStorage(
 	}
 
 	common.Storage = storageTypeS3
-	common.Path = routinePath(s3Storage, routineName)
+	common.Path = folderPath(s3Storage, folder)
 	common.Bucket = s3Storage.Bucket
 	common.Region = s3Storage.S3Region
 	common.Profile = s3Storage.S3Profile
@@ -46,23 +47,22 @@ func withStorage(
 	return common, nil
 }
 
-// routinePath returns the key prefix of the routine's server backups in storage.
-func routinePath(storage *model.S3Storage, routineName string) string {
-	return path.Join(storage.Path, routineName)
+// folderPath returns the key prefix of a folder of server backups in storage.
+func folderPath(storage *model.S3Storage, folder string) string {
+	return path.Join(storage.Path, folder)
 }
 
-// backupKey returns the key of a server backup: its routine's folder, then its job id. Restore by
-// path takes the routine from the key's first segment, as it does for scan backups.
-func backupKey(routineName, jobID string) string {
-	return routineName + "/" + jobID
+// backupKey returns the key of a server backup: its folder, relative to the storage path, then
+// its job id. It does not clean the key, so that Delete sees a malformed id as it is.
+func backupKey(folder, jobID string) string {
+	return strings.TrimPrefix(folder+"/"+jobID, "/")
 }
 
-// parseBackupKey splits the key of a server backup into its routine's name and its job id.
-func parseBackupKey(key string) (routineName, jobID string, err error) {
-	routineName, jobID, ok := strings.Cut(key, "/")
-	if !ok || routineName == "" {
-		return "", "", fmt.Errorf("invalid server backup key %q: want <routine>/<job id>", key)
-	}
+// splitBackupKey splits the key of a server backup into its folder, empty at the root of the
+// storage path, and its job id. A backup ABS made is in its routine's folder; one that another
+// backup-go client made, such as absctl, can be in any folder.
+func splitBackupKey(key string) (folder, jobID string) {
+	folder, jobID = path.Split(key)
 
-	return routineName, jobID, nil
+	return strings.TrimSuffix(folder, "/"), jobID
 }

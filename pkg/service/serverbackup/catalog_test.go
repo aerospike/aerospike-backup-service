@@ -18,13 +18,15 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// fakeSource serves fixed metadata and counts, and records which backups' counts were read.
+// fakeSource serves fixed metadata and counts, and records the folder it was opened on and which
+// backups' counts were read.
 type fakeSource struct {
 	metadata []listermodels.Metadata
 	stats    map[string]listermodels.Statistics
 	statsErr error
 
 	mu        sync.Mutex
+	folder    string
 	statsRead []string
 }
 
@@ -49,7 +51,11 @@ func (f *fakeSource) GetStatistics(_ context.Context, backupID string) (listermo
 	return f.stats[backupID], f.statsErr
 }
 
-func (f *fakeSource) open(context.Context, model.Storage, string) (backupSource, error) {
+func (f *fakeSource) open(_ context.Context, _ model.Storage, folder string) (backupSource, error) {
+	f.mu.Lock()
+	f.folder = folder
+	f.mu.Unlock()
+
 	return f, nil
 }
 
@@ -367,21 +373,40 @@ func TestCatalog_GetBackups_StatisticsFail(t *testing.T) {
 	}
 }
 
+// TestCatalog_GetBackup checks that a backup is read from the folder its key names, whether ABS
+// made it in a routine's folder or absctl made it anywhere in the storage.
 func TestCatalog_GetBackup(t *testing.T) {
 	t.Parallel()
 
-	source := &fakeSource{
-		metadata: []listermodels.Metadata{incrMetadata("incr", "bar", catalogAt(0), catalogAt(10))},
-		stats:    map[string]listermodels.Statistics{"incr": nonEmpty},
+	tests := []struct {
+		name       string
+		key        string
+		wantFolder string
+	}{
+		{name: "routine folder", key: "routine/" + fullID, wantFolder: "routine"},
+		{name: "nested folder", key: "exports/q4/" + fullID, wantFolder: "exports/q4"},
+		{name: "storage root", key: fullID, wantFolder: ""},
 	}
 
-	backup, err := source.catalog().GetBackup(t.Context(), &model.S3Storage{}, "routine/incr")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.NoError(t, err)
-	assert.Equal(t, "routine/incr", backup.Key)
-	assert.Equal(t, catalogAt(0), backup.From)
-	assert.Equal(t, catalogAt(10), backup.Created)
-	assert.Empty(t, source.statsRead, "restore reads no counts")
+			source := &fakeSource{
+				metadata: []listermodels.Metadata{incrMetadata(fullID, "bar", catalogAt(0), catalogAt(10))},
+				stats:    map[string]listermodels.Statistics{fullID: nonEmpty},
+			}
+
+			backup, err := source.catalog().GetBackup(t.Context(), &model.S3Storage{}, tt.key)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFolder, source.folder)
+			assert.Equal(t, tt.key, backup.Key)
+			assert.Equal(t, catalogAt(0), backup.From)
+			assert.Equal(t, catalogAt(10), backup.Created)
+			assert.Empty(t, source.statsRead, "restore reads no counts")
+		})
+	}
 }
 
 func TestFinishedTime(t *testing.T) {

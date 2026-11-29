@@ -168,12 +168,6 @@ func TestRestoreManager_Restore_Fails(t *testing.T) {
 			wantErr: fmt.Sprintf("failed to read server backup %s: refused", backup.Key),
 		},
 		{
-			name:    "key names no routine",
-			key:     "no-slash",
-			expect:  func(*testing.T, *restoreManagerEnv) {},
-			wantErr: `invalid server backup key "no-slash": want <routine>/<job id>`,
-		},
-		{
 			name: "cluster cannot be connected to",
 			key:  backup.Key,
 			expect: func(_ *testing.T, env *restoreManagerEnv) {
