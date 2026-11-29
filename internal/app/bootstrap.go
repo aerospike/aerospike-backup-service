@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
 
 	backup "github.com/aerospike/aerospike-backup-service/v3"
 	"github.com/aerospike/aerospike-backup-service/v3/internal/log"
@@ -271,9 +270,9 @@ func newServerBackupMode(
 	clientManager aerospike.ClientManager,
 	restoreJobs *service.RestoreJobsHolder,
 ) backupMode {
-	// backupReads keeps retention from deleting any backup while a restore or a configuration
-	// retrieval reads server backups.
-	var backupReads sync.RWMutex
+	// routineStorage keeps retention from deleting the backups of a routine while a restore or a
+	// configuration retrieval reads them.
+	var routineStorage u.LockMap
 
 	catalog := serverbackup.NewCatalog(s3Clients, operations)
 	registry := service.NewBackupStateRegistry(service.NewHistoryManager(catalog), config)
@@ -282,7 +281,7 @@ func newServerBackupMode(
 		backupReader:        catalog,
 		registry:            registry,
 		startController:     service.NewStartController(registry, service.NewStartDecider()),
-		retentionManager:    serverbackup.NewRetentionManager(catalog, &backupReads),
+		retentionManager:    serverbackup.NewRetentionManager(catalog, &routineStorage),
 		clusterConfigWriter: serverbackup.NewClusterConfigWriter(),
 		routineRunner: serverbackup.NewRoutineRunner(
 			clientManager,
@@ -293,10 +292,10 @@ func newServerBackupMode(
 			clientManager,
 			restoreJobs,
 			catalog,
-			&backupReads,
+			&routineStorage,
 			serverbackup.NewRestoreValidator(),
 		),
-		configRetriever: serverbackup.NewConfigRetriever(catalog, operations, &backupReads),
+		configRetriever: serverbackup.NewConfigRetriever(catalog, operations, &routineStorage),
 	}
 }
 

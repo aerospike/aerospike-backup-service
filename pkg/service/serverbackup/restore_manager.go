@@ -10,6 +10,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/aerospike/backup-go"
 )
 
@@ -22,9 +23,9 @@ type restoreManager struct {
 	catalog       Catalog
 	validator     RestoreValidator
 
-	// backupReads is shared with retention. A restore read-locks it, so that retention deletes
-	// no backup while the server reads it.
-	backupReads *sync.RWMutex
+	// Lock per routine, shared with retention. A restore read-locks it, so that retention deletes
+	// none of the routine's backups while the server reads them.
+	routineStorage *collections.LockMap
 }
 
 var _ service.RestoreManager = (*restoreManager)(nil)
@@ -35,14 +36,14 @@ func NewRestoreManager(
 	clientManager aerospike.ClientManager,
 	restoreJobs *service.RestoreJobsHolder,
 	catalog Catalog,
-	backupReads *sync.RWMutex,
+	routineStorage *collections.LockMap,
 	validator RestoreValidator,
 ) service.RestoreManager {
 	return &restoreManager{
 		RestoreJobsHolder: restoreJobs,
 		clientManager:     clientManager,
 		catalog:           catalog,
-		backupReads:       backupReads,
+		routineStorage:    routineStorage,
 		validator:         validator,
 	}
 }
@@ -67,10 +68,11 @@ func (m *restoreManager) restoreBackup(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	unlock := readLockBackups(m.backupReads, logger)
-	defer unlock()
-
 	key := request.BackupDataPath
+	// The folder of a backup ABS made is its routine's, which retention locks.
+	folder, _ := splitBackupKey(key)
+	unlock := readLockRoutine(m.routineStorage, folder, logger)
+	defer unlock()
 
 	details, err := m.catalog.GetBackup(ctx, request.SourceStorage, key)
 	if err != nil {
@@ -117,7 +119,7 @@ func (m *restoreManager) restoreToTime(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	unlock := readLockBackups(m.backupReads, logger)
+	unlock := readLockRoutine(m.routineStorage, request.RoutineName, logger)
 	defer unlock()
 
 	// Restore reads no counts, so the chains are built from one listing of the routine's backups.
