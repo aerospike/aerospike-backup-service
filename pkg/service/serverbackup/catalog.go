@@ -63,7 +63,7 @@ type sourceOpener interface {
 }
 
 // catalog takes a lock per folder, so that no read of a folder's backups overlaps the deletion
-// of one of them. A routine's folder is named after it.
+// of one of them.
 type catalog struct {
 	locks      collections.LockMap // lock per folder
 	sources    sourceOpener
@@ -147,10 +147,9 @@ func (c *catalog) AllBackups(ctx context.Context, st model.Storage, routineName 
 	return backups, err
 }
 
-// Delete removes the backup's folder, whose path is the key. It refuses a key whose job id is
-// malformed, because a listed key takes its id from the content of the backup's metadata file.
-// Anything but a job id there, such as an empty id or a path, would name a folder that holds
-// other backups. A listed key is <routine>/<job id>, and a routine's name is one path segment.
+// Delete removes the backup's folder, whose path is the key. A listed key is <routine>/<job id>,
+// where a routine's name is one path segment and the id comes from the backup's metadata file.
+// Delete refuses any other id: an empty id or a path would name a folder other than the backup's.
 func (c *catalog) Delete(ctx context.Context, st model.Storage, key string) error {
 	routineName, jobID, _ := strings.Cut(key, "/")
 	if !asinfo.IsJobID(jobID) {

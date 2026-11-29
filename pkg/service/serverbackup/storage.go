@@ -62,7 +62,7 @@ func backupKey(folder, jobID string) string {
 // storage path, and its job id. A backup ABS made is in its routine's folder; one that another
 // backup-go client made, such as absctl, can be in any folder.
 func splitBackupKey(key string) (folder, jobID string) {
-	folder, jobID = path.Split(key)
+	dir, jobID := path.Split(key)
 
-	return strings.TrimSuffix(folder, "/"), jobID
+	return strings.TrimSuffix(dir, "/"), jobID
 }

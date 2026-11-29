@@ -155,7 +155,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 	if err := validateRestorePolicy(policy, config); err != nil {
 		return nil, err
 	}
-	if err := r.validateBackupMode(config); err != nil {
+	if err := r.validateDisableReordering(config); err != nil {
 		return nil, err
 	}
 
@@ -170,9 +170,9 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 	}, nil
 }
 
-// validateBackupMode rejects disable-reordering in the server backup mode: the server applies a
-// chain in its own order.
-func (r *RestoreTimestampRequest) validateBackupMode(config *model.Config) error {
+// validateDisableReordering rejects disable-reordering in the server backup mode: the server
+// applies a chain in its own order.
+func (r *RestoreTimestampRequest) validateDisableReordering(config *model.Config) error {
 	if !config.IsServerBackupMode() {
 		return nil
 	}

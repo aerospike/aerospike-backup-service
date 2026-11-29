@@ -604,14 +604,17 @@ func TestRestoreRequests_ToModel_StorageByBackupMode(t *testing.T) {
 func TestRestoreRequest_ToModel_BackupKey(t *testing.T) {
 	t.Parallel()
 
+	strict := BaseRestorePolicy{Mode: RestoreModeStrict}
 	tests := []struct {
 		name       string
 		backupMode model.BackupMode
+		policy     BaseRestorePolicy
 		key        string
 		wantErr    string
 	}{
-		{name: "server mode job id", backupMode: model.BackupModeServer, key: "exports/q4/260316T142035-k3f9"},
-		{name: "server mode no job id", backupMode: model.BackupModeServer, key: "routine/backup",
+		{name: "server mode job id", backupMode: model.BackupModeServer, policy: strict,
+			key: "exports/q4/260316T142035-k3f9"},
+		{name: "server mode no job id", backupMode: model.BackupModeServer, policy: strict, key: "routine/backup",
 			wantErr: `backup-data-path "routine/backup" does not end with a server backup job id`},
 		{name: "scan mode", backupMode: model.BackupModeScan, key: "routine/backup"},
 	}
@@ -625,16 +628,11 @@ func TestRestoreRequest_ToModel_BackupKey(t *testing.T) {
 			require.NoError(t, config.AddCluster("cluster", &model.AerospikeCluster{}))
 			require.NoError(t, config.AddStorage("s3", &model.S3Storage{Bucket: "bucket"}))
 
-			var policy *RestorePolicy
-			if tt.backupMode == model.BackupModeServer {
-				policy = &RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{Mode: RestoreModeStrict}}
-			}
-
 			_, err := (&RestoreRequest{
 				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
 				StorageConfig:            StorageConfig{Name: "s3"},
 				BackupDataPath:           Path(tt.key),
-				Policy:                   policy,
+				Policy:                   &RestorePolicy{BaseRestorePolicy: tt.policy},
 			}).ToModel(config)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
@@ -651,13 +649,16 @@ func TestRestoreTimestampRequest_ToModel_DisableReordering(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		backupMode model.BackupMode
-		policy     BaseRestorePolicy
-		wantErr    string
+		name              string
+		backupMode        model.BackupMode
+		policy            BaseRestorePolicy
+		disableReordering bool
+		wantErr           string
 	}{
-		{name: "scan mode", backupMode: model.BackupModeScan},
-		{name: "server mode", backupMode: model.BackupModeServer,
+		{name: "server mode without disable-reordering", backupMode: model.BackupModeServer,
+			policy: BaseRestorePolicy{Mode: RestoreModeStrict}},
+		{name: "scan mode", backupMode: model.BackupModeScan, disableReordering: true},
+		{name: "server mode", backupMode: model.BackupModeServer, disableReordering: true,
 			policy:  BaseRestorePolicy{Mode: RestoreModeStrict},
 			wantErr: `restore request sets disable-reordering, which backup-mode "server" does not support`},
 	}
@@ -677,7 +678,7 @@ func TestRestoreTimestampRequest_ToModel_DisableReordering(t *testing.T) {
 				Time:                     1739538000000,
 				Routine:                  "routine",
 				Policy:                   &TimestampRestorePolicy{BaseRestorePolicy: tt.policy},
-				DisableReordering:        true,
+				DisableReordering:        tt.disableReordering,
 			}).ToModel(config)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
