@@ -2,9 +2,11 @@ package dto
 
 import (
 	"fmt"
+	"path"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
+	"github.com/aerospike/backup-go/pkg/asinfo"
 )
 
 // RestoreMode selects how the server restores a server-side backup.
@@ -52,6 +54,22 @@ func validateRestoreStorage(storage model.Storage, config *model.Config) error {
 
 	return fmt.Errorf("%w: the restore storage is not S3 storage, which backup-mode %q requires",
 		errInvalidValue, model.BackupModeServer)
+}
+
+// validateBackupKey checks that a server-side restore names a backup that backup-go made, by ABS
+// or absctl: a path that ends with its job id. Validate has already checked that the path is
+// canonical, so its last segment is the job id. A scan restore names a path in storage.
+func validateBackupKey(key string, config *model.Config) error {
+	if !config.IsServerBackupMode() {
+		return nil
+	}
+	if !asinfo.IsJobID(path.Base(key)) {
+		return fmt.Errorf("%w: backup-data-path %q does not end with a server backup job id",
+			errInvalidValue, key)
+	}
+
+	// The folder before the job id goes into the path the server is sent.
+	return validateInfoValue("backup-data-path", key)
 }
 
 // validateRestorePolicy checks policy against the service's backup mode. A scan restore has no

@@ -133,18 +133,27 @@ func restoreAfter(backup model.BackupDetails) *model.RestoreTimestampRequest {
 	}
 }
 
+// TestRestoreManager_Restore checks that a backup is restored by path from any folder: a
+// routine's, another one, or the root of the storage path.
 func TestRestoreManager_Restore(t *testing.T) {
 	t.Parallel()
-	env := newRestoreManagerEnv(t)
 
-	backup := chainBackup(fullID)
-	env.catalog.EXPECT().GetBackup(gomock.Any(), backup.Storage, backup.Key).Return(backup, nil)
-	env.expectClient()
-	env.expectRestore(t, "bar", fullID)
+	for _, key := range []string{"routine/" + fullID, "exports/q4/" + fullID, fullID} {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+			env := newRestoreManagerEnv(t)
 
-	jobID := env.manager.Restore(restoreRequestOf(backup))
+			backup := chainBackup(fullID)
+			backup.Key = key
+			env.catalog.EXPECT().GetBackup(gomock.Any(), backup.Storage, key).Return(backup, nil)
+			env.expectClient()
+			env.expectRestore(t, "bar", fullID)
 
-	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
+			jobID := env.manager.Restore(restoreRequestOf(backup))
+
+			assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
+		})
+	}
 }
 
 func TestRestoreManager_Restore_Fails(t *testing.T) {
@@ -166,12 +175,6 @@ func TestRestoreManager_Restore_Fails(t *testing.T) {
 				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(model.BackupDetails{}, failure)
 			},
 			wantErr: fmt.Sprintf("failed to read server backup %s: refused", backup.Key),
-		},
-		{
-			name:    "key names no routine",
-			key:     "no-slash",
-			expect:  func(*testing.T, *restoreManagerEnv) {},
-			wantErr: `invalid server backup key "no-slash": want <routine>/<job id>`,
 		},
 		{
 			name: "cluster cannot be connected to",

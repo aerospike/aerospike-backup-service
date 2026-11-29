@@ -68,10 +68,6 @@ func (m *restoreManager) restoreBackup(
 	logger *slog.Logger,
 ) error {
 	key := request.BackupDataPath
-	if _, _, err := parseBackupKey(key); err != nil {
-		return err
-	}
-
 	unlock := readLockBackups(m.backupReads, logger)
 	defer unlock()
 
