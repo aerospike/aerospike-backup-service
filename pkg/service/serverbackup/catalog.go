@@ -47,7 +47,7 @@ type Catalog interface {
 	Delete(ctx context.Context, st model.Storage, key string) error
 }
 
-// backupSource reads a routine's server backups. *lister.Lister is one.
+// backupSource reads the server backups in a folder. *lister.Lister is one.
 type backupSource interface {
 	FetchAllMetadata(ctx context.Context) ([]listermodels.Metadata, error)
 	GetMetadata(ctx context.Context, backupID string) (listermodels.Metadata, error)
@@ -60,10 +60,10 @@ type sourceOpener interface {
 	open(ctx context.Context, st model.Storage, folder string) (backupSource, error)
 }
 
-// catalog takes a lock per routine, so that no read of a routine's backups overlaps the deletion
-// of one of them.
+// catalog takes a lock per folder, so that no read of a folder's backups overlaps the deletion
+// of one of them. A routine's folder is named after it.
 type catalog struct {
-	locks      collections.LockMap // lock per routine
+	locks      collections.LockMap // lock per folder
 	sources    sourceOpener
 	operations storage.Operations
 }

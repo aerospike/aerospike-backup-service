@@ -599,6 +599,54 @@ func TestRestoreRequests_ToModel_StorageByBackupMode(t *testing.T) {
 	}
 }
 
+// TestRestoreRequest_ToModel_BackupKey checks that a restore by path in the server backup mode
+// names a backup by a path that ends with its job id, and that the scan mode takes any path.
+func TestRestoreRequest_ToModel_BackupKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		backupMode model.BackupMode
+		key        string
+		wantErr    string
+	}{
+		{name: "server mode job id", backupMode: model.BackupModeServer, key: "exports/q4/260316T142035-k3f9"},
+		{name: "server mode no job id", backupMode: model.BackupModeServer, key: "routine/backup",
+			wantErr: `backup-data-path "routine/backup" does not end with a server backup job id`},
+		{name: "scan mode", backupMode: model.BackupModeScan, key: "routine/backup"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := model.NewConfig()
+			config.ServiceConfig.Backup = &model.BackupCommonConfig{BackupMode: tt.backupMode}
+			require.NoError(t, config.AddCluster("cluster", &model.AerospikeCluster{}))
+			require.NoError(t, config.AddStorage("s3", &model.S3Storage{Bucket: "bucket"}))
+
+			var policy *RestorePolicy
+			if tt.backupMode == model.BackupModeServer {
+				policy = &RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{Mode: RestoreModeStrict}}
+			}
+
+			_, err := (&RestoreRequest{
+				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
+				StorageConfig:            StorageConfig{Name: "s3"},
+				BackupDataPath:           Path(tt.key),
+				Policy:                   policy,
+			}).ToModel(config)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.ErrorIs(t, err, errInvalidValue)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
 func TestRestoreTimestampRequest_ToModel_DisableReordering(t *testing.T) {
 	t.Parallel()
 

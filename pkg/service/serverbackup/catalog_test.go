@@ -241,6 +241,8 @@ func TestCatalog_Delete(t *testing.T) {
 		// Without a job id the key is the folder of all the routine's backups.
 		{name: "no job id", key: "routine/", wantErr: `"" is not a job id`},
 		{name: "a path for a job id", key: "routine/../other", wantErr: `"../other" is not a job id`},
+		{name: "a path ending in a job id", key: "routine/../other/" + fullID,
+			wantErr: `"../other/` + fullID + `" is not a job id`},
 	}
 
 	for _, tt := range tests {

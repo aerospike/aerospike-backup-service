@@ -23,8 +23,9 @@ type restoreManager struct {
 	catalog       Catalog
 	validator     RestoreValidator
 
-	// Lock per routine. A restore read-locks it, so that retention deletes none of the routine's
-	// backups while the server reads them.
+	// Lock per routine, shared with retention. A restore read-locks the folder of its backups, which
+	// for a backup ABS made is the routine's, so that retention deletes none of them while the
+	// server reads them.
 	routineStorage *collections.LockMap
 }
 
