@@ -224,8 +224,8 @@ named routine, and add, remove, or update an existing routine:
 :warning: Backups are deleted only by the [retention policy](readme/dto/dto.retentionpolicy.md) (`retention`) of the
 routine's backup policy; without one, nothing is deleted. Retention runs after each successful full backup: it keeps the
 last `full` full backups and the incremental backups for the last `incremental` of them (`incremental` defaults to
-`full`; `0` deletes all incremental backups). Retention runs only while no restore is in progress; otherwise it is
-skipped until the routine's next full backup. An incremental backup that finds no changed records is not kept as a
+`full`; `0` deletes all incremental backups). Retention runs only while no restore is in progress.
+An incremental backup that finds no changed records is not kept as a
 backup. System metadata is backed up only on full backups.
 
 ## Partial backup with filter expressions
