@@ -47,12 +47,14 @@ type Catalog interface {
 	Delete(ctx context.Context, st model.Storage, key string) error
 }
 
-// backupSource reads the server backups in a folder. *lister.Lister is one.
+// backupSource reads the server backups in a folder.
 type backupSource interface {
 	FetchAllMetadata(ctx context.Context) ([]listermodels.Metadata, error)
 	GetMetadata(ctx context.Context, backupID string) (listermodels.Metadata, error)
 	GetStatistics(ctx context.Context, backupID string) (listermodels.Statistics, error)
 }
+
+var _ backupSource = (*lister.Lister)(nil)
 
 // sourceOpener opens the source of the backups in a folder of storage. A routine's folder is
 // named after it.
