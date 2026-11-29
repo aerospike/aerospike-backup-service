@@ -68,8 +68,7 @@ func (e *backupRetentionManager) ApplyRetention(ctx context.Context, routine *mo
 	// delete them based on full backups.
 	effectiveIncrementalRetention := policy.IncrBackups.Or(policy.FullBackups)
 	if effectiveIncrementalRetention.Present {
-		_, err := e.deleteIncrementalBackups(ctx, timestamps, effectiveIncrementalRetention.Value, routine)
-		if err != nil {
+		if err := e.deleteIncrementalBackups(ctx, timestamps, effectiveIncrementalRetention.Value, routine); err != nil {
 			return fmt.Errorf("failed to delete excess incremental backups: %w", err)
 		}
 	}
@@ -107,9 +106,9 @@ func (e *backupRetentionManager) deleteFullBackups(
 // deleteIncrementalBackups removes the incremental backups that fall outside the retention window.
 func (e *backupRetentionManager) deleteIncrementalBackups(
 	ctx context.Context, timestamps []time.Time, retainCount int, routine *model.BackupRoutine,
-) (paused bool, err error) {
+) error {
 	if retainCount > 0 && len(timestamps) <= retainCount {
-		return false, nil
+		return nil
 	}
 	filter := service.NewIncrementalBackupFilter(routine)
 	if retainCount > 0 {
@@ -118,19 +117,19 @@ func (e *backupRetentionManager) deleteIncrementalBackups(
 
 	incrBackups, err := e.catalog.GetBackups(ctx, filter)
 	if err != nil {
-		return false, fmt.Errorf("failed to fetch incremental backups: %w", err)
+		return fmt.Errorf("failed to fetch incremental backups: %w", err)
 	}
 
 	var errs error
 	for _, b := range incrBackups {
 		deleted, err := e.tryDelete(ctx, routine, b.Key)
 		if !deleted {
-			return true, errs
+			break
 		}
 		errs = errors.Join(errs, err)
 	}
 
-	return false, errs
+	return errs
 }
 
 // tryDelete deletes the folder of the backup with the key, and reports false, deleting nothing,
