@@ -2,6 +2,7 @@ package scanbackup
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -259,7 +260,8 @@ func TestRetentionManager_RestoreRunning(t *testing.T) {
 		FullBackups: optional.Of(1),
 	})
 
-	catalog := NewMockBackupCatalog(ctrl) // Expects no calls
+	catalog := NewMockBackupCatalog(ctrl) // expects no Delete
+	catalog.EXPECT().GetBackups(t.Context(), service.NewFullBackupFilter(routine)).Return(scanFulls(1000, 2000), nil)
 
 	backupReads := &sync.RWMutex{}
 	retentionManager := NewBackupRetentionManager(catalog, backupReads)
@@ -269,6 +271,57 @@ func TestRetentionManager_RestoreRunning(t *testing.T) {
 
 	err := retentionManager.ApplyRetention(t.Context(), routine)
 	require.NoError(t, err)
+}
+
+// TestRetentionManager_RestoreDuringDelete checks that a restore that arrives while a backup is
+// being deleted waits for that delete only, and that retention stops before the next backup.
+func TestRetentionManager_RestoreDuringDelete(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	routine := routineWithRetentionPolicy(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	catalog := NewMockBackupCatalog(ctrl)
+	backupReads := &sync.RWMutex{}
+
+	catalog.EXPECT().GetBackups(t.Context(), service.NewFullBackupFilter(routine)).
+		Return(scanFulls(1000, 2000, 3000), nil)
+	restored := make(chan struct{})
+	catalog.EXPECT().Delete(t.Context(), routine, routineName+"/backup/1000").DoAndReturn(
+		func(context.Context, *model.BackupRoutine, string) error {
+			go func() {
+				backupReads.RLock()
+				close(restored)
+			}()
+			assert.Never(t, func() bool { return isClosed(restored) }, 50*time.Millisecond, 5*time.Millisecond,
+				"the restore read while a backup was being deleted")
+
+			return nil
+		})
+
+	require.NoError(t, NewBackupRetentionManager(catalog, backupReads).ApplyRetention(t.Context(), routine))
+	<-restored
+	backupReads.RUnlock()
+}
+
+// scanFulls returns full backups of namespace ns1 created at the Unix milliseconds.
+func scanFulls(millis ...int64) []model.BackupDetails {
+	backups := make([]model.BackupDetails, 0, len(millis))
+	for _, ms := range millis {
+		backups = append(backups, model.BackupDetails{
+			Key:            fmt.Sprintf("%s/backup/%d/data/ns1", routineName, ms),
+			BackupMetadata: model.BackupMetadata{Created: time.UnixMilli(ms)},
+		})
+	}
+
+	return backups
+}
+
+// isClosed reports whether ch is closed.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // TestRetentionManager_OneRunAtATime checks that a run that finds another one deleting waits for
@@ -300,7 +353,7 @@ func TestRetentionManager_OneRunAtATime(t *testing.T) {
 	go func() { done <- retentionManager.ApplyRetention(t.Context(), second) }()
 
 	assert.Never(t, secondListed.Load, 100*time.Millisecond, 10*time.Millisecond,
-		"the second run listed while the first one held backupReads")
+		"the second run listed while the first one ran")
 	close(release)
 
 	require.NoError(t, <-done)

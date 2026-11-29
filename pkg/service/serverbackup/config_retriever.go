@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"log/slog"
 	"path"
 	"strings"
 	"sync"
@@ -45,9 +44,8 @@ func NewConfigRetriever(
 func (r *configRetriever) RetrieveConfiguration(
 	ctx context.Context, routine *model.BackupRoutine, toTime time.Time,
 ) ([]byte, error) {
-	logger := slog.With(slog.String("label", "configuration retrieval"))
-	unlock := service.ReadLockBackups(r.backupReads, logger)
-	defer unlock()
+	r.backupReads.RLock()
+	defer r.backupReads.RUnlock()
 
 	backups, err := r.backupReader.GetBackups(ctx, service.NewFullBackupFilter(routine).WithToTime(toTime).Last())
 	if err != nil {

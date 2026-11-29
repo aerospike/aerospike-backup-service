@@ -21,12 +21,12 @@ import (
 type retentionManager struct {
 	catalog Catalog
 
-	// backupReads is read-locked by every restore and configuration retrieval. Retention deletes
-	// only while it holds the write lock, so it never deletes a backup that is being read, however
-	// the reader names it.
+	// backupReads is read-locked by every restore and configuration retrieval. Retention
+	// write-locks it for each backup it deletes, so it never deletes a backup that is being read,
+	// however the reader names it, and a reader waits for at most one delete.
 	backupReads *sync.RWMutex
 	// runs lets one retention run at a time, so that one run waits for another to finish instead of
-	// skipping on backupReads.
+	// pausing on backupReads.
 	runs sync.Mutex
 }
 
@@ -46,16 +46,6 @@ func (m *retentionManager) ApplyRetention(ctx context.Context, routine *model.Ba
 	m.runs.Lock()
 	defer m.runs.Unlock()
 
-	// A restore can run for hours, so retention skips rather than wait: a waiting writer would
-	// block every restore that starts after it.
-	if !m.backupReads.TryLock() {
-		slog.Info("Skipped retention: a restore or a configuration retrieval reads server backups",
-			attr.Routine(routine.Name))
-
-		return nil // The next full backup retries.
-	}
-	defer m.backupReads.Unlock()
-
 	backups, err := m.catalog.AllBackups(ctx, routine.Storage, routine.Name)
 	if err != nil {
 		return fmt.Errorf("failed to list the backups of routine %s: %w", routine.Name, err)
@@ -63,7 +53,17 @@ func (m *retentionManager) ApplyRetention(ctx context.Context, routine *model.Ba
 
 	var errs error
 	for _, backup := range expiredBackups(policy, backups) {
-		if err := m.catalog.Delete(ctx, routine.Storage, backup.Key); err != nil {
+		// A restore is urgent and retention is not, so retention stops rather than wait: a
+		// waiting writer would also block every restore that starts after it.
+		if !m.backupReads.TryLock() {
+			slog.Info("Paused retention: a restore or a configuration retrieval reads server backups",
+				attr.Routine(routine.Name))
+
+			return errs // The next full backup deletes the rest.
+		}
+		err := m.catalog.Delete(ctx, routine.Storage, backup.Key)
+		m.backupReads.Unlock()
+		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("failed to delete server backup %s: %w", backup.Key, err))
 		}
 	}

@@ -68,8 +68,8 @@ func (m *restoreManager) restoreBackup(
 	logger *slog.Logger,
 ) error {
 	key := request.BackupDataPath
-	unlock := service.ReadLockBackups(m.backupReads, logger)
-	defer unlock()
+	m.backupReads.RLock()
+	defer m.backupReads.RUnlock()
 
 	details, err := m.catalog.GetBackup(ctx, request.SourceStorage, key)
 	if err != nil {
@@ -116,8 +116,8 @@ func (m *restoreManager) restoreToTime(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	unlock := service.ReadLockBackups(m.backupReads, logger)
-	defer unlock()
+	m.backupReads.RLock()
+	defer m.backupReads.RUnlock()
 
 	// Restore reads no counts, so the chains are built from one listing of the routine's backups.
 	backups, err := m.catalog.AllBackups(ctx, request.Storage, request.RoutineName)

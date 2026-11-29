@@ -81,8 +81,8 @@ func (m *restoreManager) restoreBackup(
 	}
 	defer m.clientManager.Close(client)
 
-	unlock := service.ReadLockBackups(m.backupReads, logger)
-	defer unlock()
+	m.backupReads.RLock()
+	defer m.backupReads.RUnlock()
 
 	backups, err := m.backupReader.GetBackups(ctx, service.NewPathFilter(request.BackupDataPath, request.SourceStorage))
 	if err != nil {

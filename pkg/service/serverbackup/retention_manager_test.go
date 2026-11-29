@@ -45,7 +45,7 @@ func retentionRoutine(policy *model.RetentionPolicy) *model.BackupRoutine {
 }
 
 // TestRetentionManager_ApplyRetention checks that retention deletes what the rule expires, here
-// for a routine that no longer backs up baz, write-locks backupReads while it lists and deletes,
+// for a routine that no longer backs up baz, write-locks backupReads while it deletes each backup,
 // and releases it afterwards.
 func TestRetentionManager_ApplyRetention(t *testing.T) {
 	t.Parallel()
@@ -60,18 +60,13 @@ func TestRetentionManager_ApplyRetention(t *testing.T) {
 		}
 	}
 
-	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).DoAndReturn(
-		func(context.Context, model.Storage, string) ([]model.BackupDetails, error) {
-			held()
-
-			return []model.BackupDetails{
-				retentionFull("baz1", "baz", 0),
-				retentionIncr("bazi", "baz", 2),
-				retentionFull("baz2", "baz", 5), // baz keeps its own last full backup
-				retentionFull("bar1", "bar", 10),
-				retentionFull("bar2", "bar", 20),
-			}, nil
-		})
+	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return([]model.BackupDetails{
+		retentionFull("baz1", "baz", 0),
+		retentionIncr("bazi", "baz", 2),
+		retentionFull("baz2", "baz", 5), // baz keeps its own last full backup
+		retentionFull("bar1", "bar", 10),
+		retentionFull("bar2", "bar", 20),
+	}, nil)
 	for _, key := range []string{"baz1", "bazi", "bar1"} {
 		catalog.EXPECT().Delete(t.Context(), routine.Storage, key).DoAndReturn(
 			func(context.Context, model.Storage, string) error {
@@ -132,15 +127,60 @@ func TestRetentionManager_NoPolicy(t *testing.T) {
 // backup holds backupReads.
 func TestRetentionManager_RestoreRunning(t *testing.T) {
 	t.Parallel()
-
+	catalog := NewMockCatalog(gomock.NewController(t)) // expects no Delete
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
 	backupReads := &sync.RWMutex{}
-	manager := NewRetentionManager(NewMockCatalog(gomock.NewController(t)), backupReads)
+
+	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return([]model.BackupDetails{
+		retentionFull("ful1", "bar", 0),
+		retentionFull("ful2", "bar", 20),
+	}, nil)
 
 	backupReads.RLock()
 	defer backupReads.RUnlock()
 
-	require.NoError(t, manager.ApplyRetention(t.Context(),
-		retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})))
+	require.NoError(t, NewRetentionManager(catalog, backupReads).ApplyRetention(t.Context(), routine))
+}
+
+// TestRetentionManager_RestoreDuringDelete checks that a restore that arrives while a backup is
+// being deleted waits for that delete only, and that retention stops before the next backup.
+func TestRetentionManager_RestoreDuringDelete(t *testing.T) {
+	t.Parallel()
+	catalog := NewMockCatalog(gomock.NewController(t))
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	backupReads := &sync.RWMutex{}
+
+	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return([]model.BackupDetails{
+		retentionFull("ful1", "bar", 0),
+		retentionFull("ful2", "bar", 10),
+		retentionFull("ful3", "bar", 20),
+	}, nil)
+	restored := make(chan struct{})
+	catalog.EXPECT().Delete(t.Context(), routine.Storage, "ful1").DoAndReturn(
+		func(context.Context, model.Storage, string) error {
+			go func() {
+				backupReads.RLock()
+				close(restored)
+			}()
+			assert.Never(t, func() bool { return isClosed(restored) }, 50*time.Millisecond, 5*time.Millisecond,
+				"the restore read while a backup was being deleted")
+
+			return nil
+		})
+
+	require.NoError(t, NewRetentionManager(catalog, backupReads).ApplyRetention(t.Context(), routine))
+	<-restored
+	backupReads.RUnlock()
+}
+
+// isClosed reports whether ch is closed.
+func isClosed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // TestRetentionManager_OneRunAtATime checks that a run that finds another one deleting waits for
@@ -175,7 +215,7 @@ func TestRetentionManager_OneRunAtATime(t *testing.T) {
 	go func() { done <- manager.ApplyRetention(t.Context(), second) }()
 
 	assert.Never(t, secondListed.Load, 100*time.Millisecond, 10*time.Millisecond,
-		"the second run listed while the first one held backupReads")
+		"the second run listed while the first one ran")
 	close(release)
 
 	require.NoError(t, <-done)
