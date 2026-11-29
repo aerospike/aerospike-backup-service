@@ -38,8 +38,8 @@ func (m *restoreManager) restoreToTime(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	m.backupReads.RLock()
-	defer m.backupReads.RUnlock()
+	unlock := service.ReadLockBackups(m.backupReads, logger)
+	defer unlock()
 
 	chains, err := service.FindRestoreChains(ctx, m.backupReader, request)
 	if err != nil {

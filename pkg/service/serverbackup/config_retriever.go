@@ -46,7 +46,7 @@ func (r *configRetriever) RetrieveConfiguration(
 	ctx context.Context, routine *model.BackupRoutine, toTime time.Time,
 ) ([]byte, error) {
 	logger := slog.With(slog.String("label", "configuration retrieval"))
-	unlock := readLockBackups(r.backupReads, logger)
+	unlock := service.ReadLockBackups(r.backupReads, logger)
 	defer unlock()
 
 	backups, err := r.backupReader.GetBackups(ctx, service.NewFullBackupFilter(routine).WithToTime(toTime).Last())

@@ -224,7 +224,8 @@ func newScanBackupMode(
 	clientManager aerospike.ClientManager,
 	restoreJobs *service.RestoreJobsHolder,
 ) backupMode {
-	// backupReads keeps retention from deleting any backup while a restore reads backups.
+	// backupReads keeps retention from deleting any backup while a restore or a configuration
+	// retrieval reads backups.
 	var backupReads sync.RWMutex
 
 	pathService := scanbackup.NewPathService(config.ServiceConfig.GetBackupCommonOrDefault().TimestampFormat)
@@ -257,7 +258,7 @@ func newScanBackupMode(
 			&backupReads,
 			scanbackup.NewRestoreValidator(startController, config),
 		),
-		configRetriever: scanbackup.NewConfigRetriever(catalog, pathService, operations),
+		configRetriever: scanbackup.NewConfigRetriever(catalog, pathService, operations, &backupReads),
 	}
 }
 

@@ -3,9 +3,11 @@ package scanbackup
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,13 +35,23 @@ func TestConfigRetriever_RetrieveConfiguration_Success(t *testing.T) {
 		require.NoError(t, operations.WriteDataFile(t.Context(), routine.Storage, filePath, []byte(content)))
 	}
 
+	// The retrieval holds backupReads while it reads, so that retention cannot delete the files.
+	backupReads := &sync.RWMutex{}
 	backupReader := service.NewMockBackupReader(ctrl)
-	backupReader.EXPECT().GetBackups(gomock.Any(), gomock.Any()).
-		Return([]model.BackupDetails{{BackupMetadata: model.BackupMetadata{Created: backupCreated}}}, nil)
+	backupReader.EXPECT().GetBackups(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, service.BackupFilter) ([]model.BackupDetails, error) {
+			if backupReads.TryLock() {
+				backupReads.Unlock()
+				assert.Fail(t, "retention could delete the backup being read")
+			}
 
-	retriever := NewConfigRetriever(backupReader, pathService, operations)
+			return []model.BackupDetails{{BackupMetadata: model.BackupMetadata{Created: backupCreated}}}, nil
+		})
+
+	retriever := NewConfigRetriever(backupReader, pathService, operations, backupReads)
 	data, err := retriever.RetrieveConfiguration(t.Context(), routine, time.Now())
 	require.NoError(t, err)
+	assert.True(t, backupReads.TryLock(), "backupReads stayed locked after the retrieval")
 
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	require.NoError(t, err)
@@ -68,7 +80,7 @@ func TestConfigRetriever_RetrieveConfiguration_GetBackupsError(t *testing.T) {
 	backupsErr := errors.New("backend unavailable")
 	backupReader.EXPECT().GetBackups(gomock.Any(), gomock.Any()).Return(nil, backupsErr)
 
-	retriever := NewConfigRetriever(backupReader, NewPathService(nil), nil)
+	retriever := NewConfigRetriever(backupReader, NewPathService(nil), nil, &sync.RWMutex{})
 	_, err := retriever.RetrieveConfiguration(t.Context(), routine, time.Now())
 
 	require.Error(t, err)
@@ -82,7 +94,7 @@ func TestConfigRetriever_RetrieveConfiguration_NoFullBackups(t *testing.T) {
 	backupReader := service.NewMockBackupReader(ctrl)
 	backupReader.EXPECT().GetBackups(gomock.Any(), gomock.Any()).Return(nil, nil)
 
-	retriever := NewConfigRetriever(backupReader, NewPathService(nil), nil)
+	retriever := NewConfigRetriever(backupReader, NewPathService(nil), nil, &sync.RWMutex{})
 	_, err := retriever.RetrieveConfiguration(t.Context(), routine, time.Now())
 
 	require.Error(t, err)
@@ -103,7 +115,7 @@ func TestConfigRetriever_RetrieveConfiguration_ReadFilesError(t *testing.T) {
 		ReadFiles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, readErr)
 
-	retriever := NewConfigRetriever(backupReader, NewPathService(nil), operations)
+	retriever := NewConfigRetriever(backupReader, NewPathService(nil), operations, &sync.RWMutex{})
 	_, err := retriever.RetrieveConfiguration(t.Context(), routine, time.Now())
 
 	require.Error(t, err)
@@ -123,7 +135,7 @@ func TestConfigRetriever_RetrieveConfiguration_NoConfigFiles(t *testing.T) {
 		ReadFiles(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, nil)
 
-	retriever := NewConfigRetriever(backupReader, NewPathService(nil), operations)
+	retriever := NewConfigRetriever(backupReader, NewPathService(nil), operations, &sync.RWMutex{})
 	_, err := retriever.RetrieveConfiguration(t.Context(), routine, time.Now())
 
 	require.Error(t, err)

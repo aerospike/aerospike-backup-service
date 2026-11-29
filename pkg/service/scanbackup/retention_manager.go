@@ -17,8 +17,9 @@ import (
 type backupRetentionManager struct {
 	catalog BackupCatalog
 
-	// backupReads is read-locked by every restore. Retention deletes only while it holds the write
-	// lock, so it never deletes a backup that is being read, however the restore names it.
+	// backupReads is read-locked by every restore and configuration retrieval. Retention deletes
+	// only while it holds the write lock, so it never deletes a backup that is being read, however
+	// the reader names it.
 	backupReads *sync.RWMutex
 	// runs lets one retention run at a time, so that one run waits for another to finish instead of
 	// skipping on backupReads.
@@ -49,7 +50,8 @@ func (e *backupRetentionManager) ApplyRetention(ctx context.Context, routine *mo
 	// A restore can run for hours, so retention skips rather than wait: a waiting writer would
 	// block every restore that starts after it.
 	if !e.backupReads.TryLock() {
-		slog.Info("Skipped retention: a restore reads backups", attr.Routine(routine.Name))
+		slog.Info("Skipped retention: a restore or a configuration retrieval reads backups",
+			attr.Routine(routine.Name))
 
 		return nil // The next full backup retries.
 	}

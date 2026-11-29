@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -19,6 +21,10 @@ type configRetriever struct {
 	backupReader service.BackupReader
 	pathService  PathService
 	operations   storage.Operations
+
+	// backupReads is shared with retention. A retrieval read-locks it while it reads a backup's
+	// files, so that retention deletes none of them meanwhile.
+	backupReads *sync.RWMutex
 }
 
 var _ service.ConfigRetriever = (*configRetriever)(nil)
@@ -27,11 +33,13 @@ func NewConfigRetriever(
 	backupReader service.BackupReader,
 	pathService PathService,
 	operations storage.Operations,
+	backupReads *sync.RWMutex,
 ) service.ConfigRetriever {
 	return &configRetriever{
 		backupReader: backupReader,
 		pathService:  pathService,
 		operations:   operations,
+		backupReads:  backupReads,
 	}
 }
 
@@ -39,6 +47,9 @@ func NewConfigRetriever(
 func (cr *configRetriever) RetrieveConfiguration(
 	ctx context.Context, routine *model.BackupRoutine, toTime time.Time,
 ) ([]byte, error) {
+	unlock := service.ReadLockBackups(cr.backupReads, slog.With(slog.String("label", "configuration retrieval")))
+	defer unlock()
+
 	backups, err := cr.backupReader.GetBackups(ctx, service.NewFullBackupFilter(routine).WithToTime(toTime).Last())
 	if err != nil {
 		return nil, fmt.Errorf("failed to retrieve backups for routine %s: %w", routine.Name, err)
