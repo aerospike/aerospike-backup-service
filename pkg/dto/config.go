@@ -238,7 +238,7 @@ const chainCheckCycles = 12
 // backups: the server restores at most model.MaxServerRestoreChain backups in one job. A
 // cumulative incremental backup builds on the full backup alone, so only one is ever restored.
 func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
-	if routine.IncrIntervalCron == "" || policy != nil && policy.IncrMode == IncrModeCumulative {
+	if routine.IncrIntervalCron == "" || policy != nil && policy.IncrMode.ToModel() == model.IncrModeCumulative {
 		return nil
 	}
 

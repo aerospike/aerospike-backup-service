@@ -201,7 +201,7 @@ func (j *backupJob) Wait(ctx context.Context) error {
 				slog.String("namespace", status.Namespace),
 				slog.Uint64("recordsReadFailed", status.RecsReadFailed))
 		}
-		// A best-effort backup that failed after the base scan completes as a fuzzy one.
+		// The server completes a best-effort backup that hits a failure after the base scan as a fuzzy one.
 		if status.FallbackReason != "" {
 			j.logger.Warn("Server backup completed as a fuzzy backup",
 				slog.String("jobId", j.jobID),

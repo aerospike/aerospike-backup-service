@@ -181,6 +181,12 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 				`which only backup-mode "server" supports`,
 		},
 		{
+			name:    "scan mode with a blank consistency",
+			mode:    BackupModeScan,
+			storage: local,
+			change:  func(c *Config) { c.BackupPolicies["policy1"].Consistency = " " },
+		},
+		{
 			name:    "server mode with a consistency",
 			mode:    BackupModeServer,
 			storage: s3,
@@ -476,6 +482,8 @@ func TestValidateServerChain(t *testing.T) {
 			incrCron: "0 0 * * * *", wantErr: true},
 		{name: "cumulative incremental backups restore one at a time", fullCron: "0 0 0 * * SUN",
 			incrCron: "0 0 * * * *", incrMode: IncrModeCumulative},
+		{name: "cumulative written in another case", fullCron: "0 0 0 * * SUN",
+			incrCron: "0 0 * * * *", incrMode: " Cumulative"},
 	}
 
 	for _, tt := range tests {

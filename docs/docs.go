@@ -2151,7 +2151,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "consistency": {
-                    "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy, and only on its own. Empty means strict.",
+                    "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy, and only on its own. A server-side backup\nwithout it is strict.",
                     "type": "string",
                     "enum": [
                         "strict",
