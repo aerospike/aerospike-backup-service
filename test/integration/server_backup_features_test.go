@@ -151,19 +151,19 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
 
 	s.Run("tps", func() {
-		before := s.restoreJobIDs(s.destinationClient)
+		before := s.restoreJobIDs()
 		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Tps: new(50)})
 
 		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
-		s.Equal("50", s.newRestoreJobFields(s.destinationClient, before)["restore-rps"])
+		s.Equal("50", s.newRestoreJobFields(before)["restore-rps"])
 	})
 
 	s.Run("parallel", func() {
-		before := s.restoreJobIDs(s.destinationClient)
+		before := s.restoreJobIDs()
 		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Parallel: new(3)})
 
 		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
-		s.Equal("3", s.newRestoreJobFields(s.destinationClient, before)["restore-worker-threads"])
+		s.Equal("3", s.newRestoreJobFields(before)["restore-worker-threads"])
 	})
 
 	s.Run("extra_ttl", func() {
@@ -224,7 +224,7 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	// Later tests restore into the namespace: open it, whatever this test leaves behind.
 	s.T().Cleanup(func() { s.info(s.destinationClient, "restore-open:namespace="+serverNamespace) })
 
-	before := s.restoreJobIDs(s.destinationClient)
+	before := s.restoreJobIDs()
 	request := pathRestoreRequest(backup.Key, destinationClusterName, &dto.RestorePolicy{
 		BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict, Tps: new(5)},
 	})

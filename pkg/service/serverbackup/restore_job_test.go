@@ -344,7 +344,8 @@ func TestRestoreJob_Wait_AbortingJobIsNotCleared(t *testing.T) {
 }
 
 // TestRestoreJob_Wait_RecordsCounts checks that the job's status holds the record counts of the
-// last status the server reported, without the records of partitions other nodes own.
+// last status the server reported, without the records of partitions other nodes own, and counts
+// the records the generation check kept out as fresher, not skipped.
 func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 	t.Parallel()
 	ctrl := gomock.NewController(t)
@@ -356,14 +357,15 @@ func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 		}, nil),
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
 			State: infomodels.RestoreStateComplete, NsState: infomodels.NamespaceStateNone,
-			Total: 20, Applied: 6, Filtered: 13, FilteredNotOurs: 10, Failed: 1,
+			Total: 20, Applied: 6, Filtered: 13, FilteredNotOurs: 10, GenerationSkipped: 2, Failed: 1,
 		}, nil),
 	)
 
 	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
 	require.NoError(t, job.Wait(t.Context()))
 
-	assert.Equal(t, model.RestoreCounters{ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 3},
+	assert.Equal(t,
+		model.RestoreCounters{ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 1, FresherRecords: 2},
 		job.Status().Counters)
 }
 
