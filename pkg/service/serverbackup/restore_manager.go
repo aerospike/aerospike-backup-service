@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -133,7 +134,7 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
-	if err := checkChainLengths(chains); err != nil {
+	if err := checkChains(chains); err != nil {
 		return err
 	}
 
@@ -179,13 +180,23 @@ func (m *restoreManager) restoreToTime(
 	return errs
 }
 
-// checkChainLengths refuses a restore whose chain is longer than the server restores in one job,
-// before any job starts, so that no namespace is restored while another is refused.
-func checkChainLengths(chains map[string]service.RestoreChain) error {
+// checkChains refuses a restore with a chain the server would refuse, before any job starts, so
+// that no namespace is restored while another is refused: a chain longer than the server restores
+// in one job, or a chain of more than one backup that holds a backup that is not strict, which the
+// server refuses in either mode.
+func checkChains(chains map[string]service.RestoreChain) error {
 	for namespace, chain := range chains {
-		if length := len(chain.Backups()); length > model.MaxServerRestoreChain {
+		backups := chain.Backups()
+		if len(backups) > model.MaxServerRestoreChain {
 			return fmt.Errorf("restore chain of namespace %s has %d backups, the server restores at most %d in one job",
-				namespace, length, model.MaxServerRestoreChain)
+				namespace, len(backups), model.MaxServerRestoreChain)
+		}
+
+		i := slices.IndexFunc(backups, func(b model.BackupDetails) bool { return !b.IsStrict() })
+		if len(backups) > 1 && i >= 0 {
+			return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
+				"restores more than one backup only when every one is strict", namespace, backups[i].Key,
+				backups[i].Consistency)
 		}
 	}
 

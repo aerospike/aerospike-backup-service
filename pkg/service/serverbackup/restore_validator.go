@@ -49,17 +49,17 @@ func (restoreValidator) ValidateTimestamp(
 	return checkStrictSources(request.Policy.Mode, backups)
 }
 
-// checkStrictSources refuses a strict restore of a fuzzy backup, which the server refuses only
-// once the namespace is cleared.
+// checkStrictSources refuses a strict restore of a backup that is not strict, which the server
+// refuses only once the namespace is cleared.
 func checkStrictSources(mode model.RestoreMode, backups []model.BackupDetails) error {
 	if mode != model.RestoreModeStrict {
 		return nil
 	}
 
 	for _, b := range backups {
-		if b.Consistency == model.BackupConsistencyFuzzy {
-			return fmt.Errorf("backup %s is fuzzy, and mode %q restores strict backups only; use mode %q",
-				b.Key, model.RestoreModeStrict, model.RestoreModeFuzzy)
+		if !b.IsStrict() {
+			return fmt.Errorf("backup %s is %s, and mode %q restores strict backups only; "+
+				"restore it by path in mode %q", b.Key, b.Consistency, model.RestoreModeStrict, model.RestoreModeFuzzy)
 		}
 	}
 
