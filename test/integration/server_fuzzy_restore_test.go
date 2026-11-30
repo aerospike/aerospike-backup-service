@@ -16,7 +16,8 @@ import (
 // generation is lower than the backup copy's: a record updated after the backup keeps its live
 // value, while a deleted record and one deleted and written again get their backed-up values
 // back. A record the backup does not hold stays. The restore sets a retry policy, which the server
-// accepts for a fuzzy restore, and its status counts the records of the backup.
+// accepts for a fuzzy restore, and its status counts the records of the backup and, as fresher,
+// those the generation check kept out.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	e := s.setupEnv(s.serverBackupConfig)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
@@ -40,6 +41,8 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	s.Equal(dto.RestoreSuccess, status.Status)
 	// The server counts a record once per lane it reads it from (SERVER-1972): three or more.
 	s.GreaterOrEqual(status.ReadRecords, uint64(3))
+	// Record 0 is kept out at least once; the count also holds copies of a record already written.
+	s.GreaterOrEqual(status.FresherRecords, uint64(1))
 	s.assertRecordsIn(s.client, serverNamespace, []int{99, 20, 30, 40})
 }
 
