@@ -173,6 +173,20 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 				`which backup-mode "server" does not support`,
 		},
 		{
+			name:    "scan mode with a consistency",
+			mode:    BackupModeScan,
+			storage: local,
+			change:  func(c *Config) { c.BackupPolicies["policy1"].Consistency = BackupConsistencyFuzzy },
+			wantErr: `invalid value validation error: policy 'policy1' sets consistency, ` +
+				`which only backup-mode "server" supports`,
+		},
+		{
+			name:    "server mode with a consistency",
+			mode:    BackupModeServer,
+			storage: s3,
+			change:  func(c *Config) { c.BackupPolicies["policy1"].Consistency = BackupConsistencyFuzzy },
+		},
+		{
 			name:    "server mode with the cluster configuration",
 			mode:    BackupModeServer,
 			storage: s3,

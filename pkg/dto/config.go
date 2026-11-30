@@ -139,17 +139,39 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("service validation error: %w", err)
 	}
 
+	return c.validateBackupMode()
+}
+
+// validateBackupMode checks the routines, policies and storage against the service's backup mode.
+func (c *Config) validateBackupMode() error {
+	if c.ServiceConfig.Backup == nil || c.ServiceConfig.Backup.BackupMode.ToModel() != model.BackupModeServer {
+		return c.validateScanMode()
+	}
+
 	return c.validateServerMode()
+}
+
+// validateScanMode checks that in the scan backup mode no policy sets an option of the server
+// backup mode.
+func (c *Config) validateScanMode() error {
+	for name, policy := range c.BackupPolicies {
+		if policy == nil { // an empty policy sets nothing.
+			continue
+		}
+		if err := rejectOptions(fmt.Sprintf("policy '%s'", name), onlyInServerMode,
+			option{"consistency", policy.Consistency != ""},
+		); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // validateServerMode checks that in the server backup mode every routine backs up to S3 storage,
 // the only storage the server writes to, and that no routine, policy or S3 storage sets an option
 // the server has no equivalent for.
 func (c *Config) validateServerMode() error {
-	if c.ServiceConfig.Backup == nil || c.ServiceConfig.Backup.BackupMode.ToModel() != model.BackupModeServer {
-		return nil
-	}
-
 	for name, routine := range c.BackupRoutines {
 		if storage, ok := c.Storage[routine.Storage]; ok && storage.S3Storage == nil {
 			return fmt.Errorf("backup routine '%s' validation error: %w: storage %q is not S3 storage, "+

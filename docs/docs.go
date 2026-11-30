@@ -2122,6 +2122,20 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BackupConsistency": {
+            "description": "BackupConsistency is how consistent a server-side backup must be.",
+            "type": "string",
+            "enum": [
+                "strict",
+                "best-effort",
+                "fuzzy"
+            ],
+            "x-enum-varnames": [
+                "BackupConsistencyStrict",
+                "BackupConsistencyBestEffort",
+                "BackupConsistencyFuzzy"
+            ]
+        },
         "dto.BackupDetails": {
             "description": "BackupDetails contains information about a finished backup.",
             "type": "object",
@@ -2258,6 +2272,22 @@ const docTemplate = `{
                     "type": "boolean",
                     "default": false,
                     "x-nullable": true
+                },
+                "consistency": {
+                    "description": "How consistent the backup must be. When it is not set, the server backs up strict.\n* strict: every record as of one point in time. The backup fails on any error, and takes at\n  least about 40 seconds however small.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.\nA fuzzy backup restores only in restore mode fuzzy, and only on its own: a restore by\ntimestamp that needs an incremental backup with it fails.",
+                    "enum": [
+                        "strict",
+                        "best-effort",
+                        "fuzzy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.BackupConsistency"
+                        }
+                    ],
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "strict"
                 },
                 "encryption": {
                     "description": "Encryption details (algorithm and key). Default is no encryption.",

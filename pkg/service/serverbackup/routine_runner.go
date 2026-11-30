@@ -149,6 +149,8 @@ func (r *routineRunner) backupNamespace(
 		BackupRPS:           ptr.ValueOrZero(policy.RecordsPerSecond),
 		BackupWorkerThreads: ptr.ValueOrZero(policy.Parallel),
 		BackupUploadThreads: ptr.ValueOrZero(policy.ParallelWrite),
+		// The server's backup policies have the names of the consistencies.
+		Policy: infomodels.BackupPolicy(policy.Consistency),
 	})
 
 	job := &backupJob{infoClient: infoClient, jobID: jobID, record: record, logger: logger}

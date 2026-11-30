@@ -78,6 +78,15 @@ type BackupPolicy struct {
 	// Maximum number of concurrent requests to server nodes.
 	// Default is to issue requests to all server nodes in parallel.
 	MaxConcurrentNodes *int `yaml:"max-concurrent-nodes,omitempty" json:"max-concurrent-nodes,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
+	// How consistent the backup must be. When it is not set, the server backs up strict.
+	// * strict: every record as of one point in time. The backup fails on any error, and takes at
+	//   least about 40 seconds however small.
+	// * best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan
+	//   is complete on every node.
+	// * fuzzy: the base scan only, each record as of when it was read.
+	// A fuzzy backup restores only in restore mode fuzzy, and only on its own: a restore by
+	// timestamp that needs an incremental backup with it fails.
+	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,best-effort,fuzzy" example:"strict" extensions:"x-nullable,x-backup-mode=server"`
 }
 
 // Validate checks if the BackupPolicy is valid and has feasible parameters for the backup to commence.
@@ -134,7 +143,7 @@ func (p *BackupPolicy) Validate() error {
 		return errValidationNegative("max-concurrent-nodes", *p.MaxConcurrentNodes)
 	}
 
-	return nil
+	return p.Consistency.Validate()
 }
 
 // ValidateBackupPolicyParallelism checks that an explicitly set policy parallel value
@@ -193,6 +202,7 @@ func (p *BackupPolicy) ToModel() *model.BackupPolicy {
 		IncrMode:              p.IncrMode.ToModel(),
 		UseCompression:        p.UseCompression,
 		MaxConcurrentNodes:    p.MaxConcurrentNodes,
+		Consistency:           p.Consistency.ToModel(),
 	}
 }
 
@@ -244,6 +254,7 @@ func (p *BackupPolicy) fromModel(m *model.BackupPolicy) {
 	p.IncrMode = NewIncrModeFromModel(m.IncrMode)
 	p.UseCompression = m.UseCompression
 	p.MaxConcurrentNodes = m.MaxConcurrentNodes
+	p.Consistency = BackupConsistency(m.Consistency)
 }
 
 // RetentionPolicy specifies how many full and incremental backups to keep.

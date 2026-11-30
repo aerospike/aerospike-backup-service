@@ -316,6 +316,7 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 					NoIndexes:         new(true),
 					NoUdfs:            new(false),
 					WithClusterConfig: new(true),
+					Consistency:       model.BackupConsistencyFuzzy,
 				},
 			},
 			// A sealed backup is bounded by the time it started.
@@ -337,6 +338,7 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 				BackupRPS:           100,
 				BackupWorkerThreads: 2,
 				BackupUploadThreads: 3,
+				Policy:              infomodels.BackupPolicyFuzzy,
 			}},
 		},
 		{
