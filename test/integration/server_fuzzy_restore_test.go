@@ -16,7 +16,8 @@ import (
 // generation is lower than the backup copy's: a record updated after the backup keeps its live
 // value, while a deleted record and one deleted and written again get their backed-up values
 // back. A record the backup does not hold stays. The restore sets a retry policy, which the server
-// accepts for a fuzzy restore, and its status counts the records of the backup.
+// accepts for a fuzzy restore, and its status counts the records of the backup and, as a part of
+// the filtered ones, the copies the generation check skipped.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	e := s.setupEnv(s.serverBackupConfig)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
@@ -31,6 +32,7 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	s.putRecordIn(s.client, serverNamespace, 2, 77) // generation 1, below the backup copy's
 	s.putRecordIn(s.client, serverNamespace, 3, 40)
 
+	before := s.restoreJobIDs(s.client)
 	status := s.restoreByPathInto(e, fullBackup.Key, clusterName,
 		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{
 			Mode:        dto.RestoreModeFuzzy,
@@ -40,6 +42,10 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	s.Equal(dto.RestoreSuccess, status.Status)
 	// The server counts a record once per lane it reads it from (SERVER-1972): three or more.
 	s.GreaterOrEqual(status.ReadRecords, uint64(3))
+	restore := s.restoreStatus(s.client, s.newRestoreJobFields(s.client, before)["job-id"])
+	// Record 0 is skipped at least once; the count also holds copies of a record already written.
+	s.GreaterOrEqual(restore.GenerationSkipped, uint64(1))
+	s.LessOrEqual(restore.GenerationSkipped, restore.Filtered)
 	s.assertRecordsIn(s.client, serverNamespace, []int{99, 20, 30, 40})
 }
 
@@ -129,13 +135,13 @@ func (s *ServerBackupSuite) TestServerRestoreRequestRejected() {
 		s.Run(tt.name, func() {
 			body, err := decoder.Marshal(tt.request, decoder.JSON, false)
 			s.Require().NoError(err)
-			before := s.restoreJobIDs()
+			before := s.restoreJobIDs(s.destinationClient)
 
 			status, response := s.do(e, http.MethodPost, e.baseURL+tt.path, body)
 
 			s.Equal(http.StatusBadRequest, status)
 			s.Contains(string(response), tt.wantErr)
-			s.Equal(before, s.restoreJobIDs(), "a restore job started")
+			s.Equal(before, s.restoreJobIDs(s.destinationClient), "a restore job started")
 		})
 	}
 }

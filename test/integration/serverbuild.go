@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +27,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	as "github.com/aerospike/aerospike-client-go/v8"
 	"github.com/aerospike/backup-go/pkg/asinfo"
+	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsS3 "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -577,29 +579,41 @@ func jobIDOf(key string) string {
 	return jobID
 }
 
-// restoreJobIDs returns the ids of the restore jobs the destination cluster knows, finished
-// ones included.
-func (s *ServerBuildSuite) restoreJobIDs() map[string]bool {
+// restoreJobIDs returns the ids of the restore jobs the cluster of client knows, finished ones
+// included.
+func (s *ServerBuildSuite) restoreJobIDs(client *as.Client) map[string]bool {
 	ids := make(map[string]bool)
-	for id := range statusRows(s.info(s.destinationClient, "restore-status")) {
+	for id := range statusRows(s.info(client, "restore-status")) {
 		ids[id] = true
 	}
 
 	return ids
 }
 
-// newRestoreJobFields returns the fields of the one restore-status row of the destination
-// cluster whose job is not in before: the job of the restore run since before was read.
-func (s *ServerBuildSuite) newRestoreJobFields(before map[string]bool) map[string]string {
+// newRestoreJobFields returns the fields of the one restore-status row of the cluster of client
+// whose job is not in before: the job of the restore run since before was read.
+func (s *ServerBuildSuite) newRestoreJobFields(client *as.Client, before map[string]bool) map[string]string {
 	var found []map[string]string
-	for id, fields := range statusRows(s.info(s.destinationClient, "restore-status")) {
+	for id, fields := range statusRows(s.info(client, "restore-status")) {
 		if !before[id] {
 			found = append(found, fields)
 		}
 	}
-	s.Require().Len(found, 1, "new restore jobs on the destination cluster")
+	s.Require().Len(found, 1, "new restore jobs")
 
 	return found[0]
+}
+
+// restoreStatus reads the status of the restore job jobID of serverNamespace on the cluster of
+// client through the backup-go info client, which merges the rows of every node.
+func (s *ServerBuildSuite) restoreStatus(client *as.Client, jobID string) *infomodels.ResponseRestoreState {
+	infoClient, err := asinfo.NewClient(client.Cluster(), as.NewInfoPolicy(), nil, slog.Default())
+	s.Require().NoError(err)
+
+	status, err := infoClient.GetRestoreStatus(s.T().Context(), serverNamespace, jobID)
+	s.Require().NoError(err)
+
+	return status
 }
 
 // statusRows parses a backup-status or restore-status response, one ';'-separated row per job of
