@@ -15,7 +15,9 @@ type BaseRestorePolicy struct {
 	// * strict: the namespace is taken from clients, cleared and loaded from the backups, so it
 	//   holds exactly the backed-up data. Every record the namespace held is deleted.
 	// * fuzzy: the backed-up records are written into the live namespace, which clients keep
-	//   using. Records only the namespace holds stay; on a record both hold, the backup wins.
+	//   using, as a scan restore writes them by default. A record the namespace also holds is
+	//   updated only when its generation is lower than the backup copy's, and its bins the backup
+	//   copy lacks stay. Records only the namespace holds stay.
 	Mode RestoreMode `json:"mode,omitempty" enums:"strict,fuzzy" example:"strict" extensions:"x-nullable,x-backup-mode=server"`
 	// The number of concurrent record readers from backup files.
 	// This value controls the level of parallelism used by the backup service when
