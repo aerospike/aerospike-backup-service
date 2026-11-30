@@ -2,6 +2,7 @@ package serverbackup
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/backup-go"
@@ -25,11 +26,8 @@ type RestoreValidator interface {
 	) error
 }
 
-// restoreValidator is a temporary placeholder. It accepts every restore, so the only refusal a
-// restore can meet is the server's own, which fails the restore job. The checks of the scan mode
-// do not carry over, because most of them are about options a server restore does not have, such
-// as compression. A server restore needs its own checks, the first being that no backup of the
-// same namespace is running.
+// restoreValidator refuses a restore that the server would refuse only after it has cleared the
+// destination namespace.
 type restoreValidator struct{}
 
 var _ RestoreValidator = restoreValidator{}
@@ -40,13 +38,30 @@ func NewRestoreValidator() RestoreValidator {
 }
 
 func (restoreValidator) ValidatePath(
-	context.Context, *model.RestoreRequest, backup.InfoGetter, []model.BackupDetails,
+	_ context.Context, request *model.RestoreRequest, _ backup.InfoGetter, backups []model.BackupDetails,
 ) error {
-	return nil
+	return checkStrictSources(request.Policy.Mode, backups)
 }
 
 func (restoreValidator) ValidateTimestamp(
-	context.Context, *model.RestoreTimestampRequest, backup.InfoGetter, []model.BackupDetails,
+	_ context.Context, request *model.RestoreTimestampRequest, _ backup.InfoGetter, backups []model.BackupDetails,
 ) error {
+	return checkStrictSources(request.Policy.Mode, backups)
+}
+
+// checkStrictSources refuses a strict restore of a fuzzy backup, which the server refuses only
+// once the namespace is cleared.
+func checkStrictSources(mode model.RestoreMode, backups []model.BackupDetails) error {
+	if mode != model.RestoreModeStrict {
+		return nil
+	}
+
+	for _, b := range backups {
+		if b.Consistency == model.BackupConsistencyFuzzy {
+			return fmt.Errorf("backup %s is fuzzy, and mode %q restores strict backups only; use mode %q",
+				b.Key, model.RestoreModeStrict, model.RestoreModeFuzzy)
+		}
+	}
+
 	return nil
 }

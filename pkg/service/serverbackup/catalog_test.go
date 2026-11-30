@@ -411,8 +411,10 @@ func TestCatalog_GetBackup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			metadata := incrMetadata(fullID, "bar", catalogAt(0), catalogAt(10))
+			metadata.AchievedConsistency = listermodels.AchievedConsistencyFuzzy
 			source := &fakeSource{
-				metadata: []listermodels.Metadata{incrMetadata(fullID, "bar", catalogAt(0), catalogAt(10))},
+				metadata: []listermodels.Metadata{metadata},
 				stats:    map[string]listermodels.Statistics{fullID: nonEmpty},
 			}
 
@@ -423,6 +425,7 @@ func TestCatalog_GetBackup(t *testing.T) {
 			assert.Equal(t, tt.key, backup.Key)
 			assert.Equal(t, catalogAt(0), backup.From)
 			assert.Equal(t, catalogAt(10), backup.Created)
+			assert.Equal(t, model.BackupConsistencyFuzzy, backup.Consistency)
 			assert.Empty(t, source.statsRead, "restore reads no counts")
 		})
 	}

@@ -1,0 +1,57 @@
+package serverbackup
+
+import (
+	"testing"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRestoreValidator(t *testing.T) {
+	t.Parallel()
+
+	strict := model.BackupDetails{Key: "routine/261028T120000-strc"}
+	fuzzy := model.BackupDetails{
+		Key:            "routine/261028T121000-fuzz",
+		BackupMetadata: model.BackupMetadata{Consistency: model.BackupConsistencyFuzzy},
+	}
+
+	tests := []struct {
+		name    string
+		mode    model.RestoreMode
+		backups []model.BackupDetails
+		wantErr string
+	}{
+		{name: "strict restore of strict backups", mode: model.RestoreModeStrict, backups: []model.BackupDetails{strict}},
+		{name: "fuzzy restore of a fuzzy backup", mode: model.RestoreModeFuzzy, backups: []model.BackupDetails{fuzzy}},
+		{
+			name:    "strict restore of a fuzzy backup",
+			mode:    model.RestoreModeStrict,
+			backups: []model.BackupDetails{strict, fuzzy},
+			wantErr: `backup routine/261028T121000-fuzz is fuzzy, and mode "strict" restores strict backups only; ` +
+				`use mode "fuzzy"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			validator := NewRestoreValidator()
+			policy := model.RestorePolicy{Mode: tt.mode}
+
+			errs := map[string]error{
+				"by path": validator.ValidatePath(t.Context(), &model.RestoreRequest{Policy: policy}, nil, tt.backups),
+				"by timestamp": validator.ValidateTimestamp(t.Context(),
+					&model.RestoreTimestampRequest{Policy: policy}, nil, tt.backups),
+			}
+
+			for name, err := range errs {
+				if tt.wantErr == "" {
+					require.NoError(t, err, name)
+					continue
+				}
+				require.EqualError(t, err, tt.wantErr, name)
+			}
+		})
+	}
+}
