@@ -35,6 +35,12 @@ func (m BackupMetadata) BackupType() BackupType {
 	return BackupTypeIncremental
 }
 
+// IsStrict reports whether the backup is strict. A backup without a recorded consistency counts
+// as strict, as the server treats it.
+func (m BackupMetadata) IsStrict() bool {
+	return m.Consistency == "" || m.Consistency == BackupConsistencyStrict
+}
+
 // BackupMetadata is an internal container for storing backup metadata.
 // It is stored as a separate metadata file within each backup.
 type BackupMetadata struct {

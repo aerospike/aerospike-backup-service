@@ -285,6 +285,74 @@ func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
 }
 
+// TestRestoreManager_RefusesBeforeAnyJob checks that a restore the server would refuse is refused
+// before any job starts: a strict restore of a fuzzy backup, by path and by time, and a restore by
+// time whose chain of a namespace holds a fuzzy backup next to another backup, even though the
+// other namespace's chain is strict.
+func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
+	t.Parallel()
+
+	fuzzyFull, fuzzyIncremental := chainOf("bar")
+	fuzzyFull.Consistency = model.BackupConsistencyFuzzy
+	strictFull, strictIncremental := chainOf("baz")
+
+	tests := []struct {
+		name    string
+		start   func(env *restoreManagerEnv) model.RestoreJobID
+		wantErr string
+	}{
+		{
+			name: "strict restore by path",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(fuzzyFull, nil)
+				env.expectClient()
+				request := restoreRequestOf(fuzzyFull)
+				request.Policy = strictPolicy
+
+				return env.manager.Restore(request)
+			},
+			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
+				`restore it by path in mode "fuzzy"`,
+		},
+		{
+			name: "strict restore by time",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(fuzzyFull)
+				env.expectClient()
+				request := restoreAfter(fuzzyFull)
+				request.Policy = strictPolicy
+
+				return env.manager.RestoreByTime(request)
+			},
+			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
+				`restore it by path in mode "fuzzy"`,
+		},
+		{
+			name: "fuzzy restore by time of a chain",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(fuzzyFull, strictFull, fuzzyIncremental, strictIncremental)
+
+				return env.manager.RestoreByTime(restoreAfter(fuzzyIncremental))
+			},
+			wantErr: "restore chain of namespace bar holds backup routine/" + fullID + ", which is fuzzy, and " +
+				"the server restores more than one backup only when every one is strict",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// The info client expects no call, so a job the manager starts fails the test.
+			env := newRestoreManagerEnv(t)
+
+			status := env.waitForJob(t, tt.start(env))
+
+			assert.Equal(t, model.RestoreFailure, status.Status)
+			require.EqualError(t, status.Error, tt.wantErr)
+		})
+	}
+}
+
 // TestRestoreManager_HoldsRoutineStorage checks that a restore read-locks its routine from its
 // first catalog read until the server job ends, and releases it afterwards. A read lock lets
 // restores of one routine run side by side.
