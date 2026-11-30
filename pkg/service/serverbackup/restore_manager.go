@@ -180,10 +180,9 @@ func (m *restoreManager) restoreToTime(
 	return errs
 }
 
-// checkChains refuses a restore with a chain the server would refuse, before any job starts, so
-// that no namespace is restored while another is refused: a chain longer than the server restores
-// in one job, or a chain of more than one backup that holds a backup that is not strict, which the
-// server refuses in either mode.
+// checkChains refuses, before any job starts, a chain the server would refuse in either mode, so
+// that no namespace is restored while another is refused. The server restores at most
+// [model.MaxServerRestoreChain] backups in one job, and more than one only when every one is strict.
 func checkChains(chains map[string]service.RestoreChain) error {
 	for namespace, chain := range chains {
 		backups := chain.Backups()
@@ -192,8 +191,11 @@ func checkChains(chains map[string]service.RestoreChain) error {
 				namespace, len(backups), model.MaxServerRestoreChain)
 		}
 
-		i := slices.IndexFunc(backups, func(b model.BackupDetails) bool { return !b.IsStrict() })
-		if len(backups) > 1 && i >= 0 {
+		if len(backups) == 1 {
+			continue
+		}
+
+		if i := slices.IndexFunc(backups, func(b model.BackupDetails) bool { return !isStrict(b) }); i >= 0 {
 			return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
 				"restores more than one backup only when every one is strict", namespace, backups[i].Key,
 				backups[i].Consistency)

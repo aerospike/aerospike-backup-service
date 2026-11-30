@@ -57,11 +57,17 @@ func checkStrictSources(mode model.RestoreMode, backups []model.BackupDetails) e
 	}
 
 	for _, b := range backups {
-		if !b.IsStrict() {
+		if !isStrict(b) {
 			return fmt.Errorf("backup %s is %s, and mode %q restores strict backups only; "+
 				"restore it by path in mode %q", b.Key, b.Consistency, model.RestoreModeStrict, model.RestoreModeFuzzy)
 		}
 	}
 
 	return nil
+}
+
+// isStrict reports whether the server-side backup is strict. A backup without a recorded consistency
+// counts as strict, as the server treats it.
+func isStrict(b model.BackupDetails) bool {
+	return b.Consistency == "" || b.Consistency == model.BackupConsistencyStrict
 }
