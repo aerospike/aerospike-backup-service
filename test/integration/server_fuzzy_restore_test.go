@@ -11,20 +11,24 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 )
 
-// TestServerFuzzyRestoreIntoSource backs up the source cluster, then updates one record, deletes
-// another and adds a third, and restores the backup in fuzzy mode into the source cluster
-// itself, which stays live. The updated and deleted records get their backed-up values back;
-// the added record, which the backup does not hold, stays. The restore sets a retry policy, which
-// the server accepts for a fuzzy restore, and its status counts the records of the backup.
+// TestServerFuzzyRestoreIntoSource backs up the source cluster and restores the backup in fuzzy
+// mode into the source cluster itself, which stays live. A record is written only when its live
+// generation is lower than the backup copy's: a record updated after the backup keeps its live
+// value, while a deleted record and one deleted and written again get their backed-up values
+// back. A record the backup does not hold stays. The restore sets a retry policy, which the server
+// accepts for a fuzzy restore, and its status counts the records of the backup.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	e := s.setupEnv(s.serverBackupConfig)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
+	s.putRecordIn(s.client, serverNamespace, 2, 30) // backed up at generation 2
 
 	s.triggerFullBackup(e)
 	fullBackup := s.waitForFinishedBackup(e, model.BackupTypeFull)
 
-	s.putRecordIn(s.client, serverNamespace, 0, 99)
+	s.putRecordIn(s.client, serverNamespace, 0, 99) // generation 2, above the backup copy's
 	s.deleteRecordIn(s.client, serverNamespace, 1)
+	s.deleteRecordIn(s.client, serverNamespace, 2)
+	s.putRecordIn(s.client, serverNamespace, 2, 77) // generation 1, below the backup copy's
 	s.putRecordIn(s.client, serverNamespace, 3, 40)
 
 	status := s.restoreByPathInto(e, fullBackup.Key, clusterName,
@@ -36,12 +40,13 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	s.Equal(dto.RestoreSuccess, status.Status)
 	// The server counts a record once per lane it reads it from (SERVER-1972): three or more.
 	s.GreaterOrEqual(status.ReadRecords, uint64(3))
-	s.assertRecordsIn(s.client, serverNamespace, []int{10, 20, 30, 40})
+	s.assertRecordsIn(s.client, serverNamespace, []int{99, 20, 30, 40})
 }
 
 // TestServerFuzzyRestoreByTimestamp backs up a full and an incremental backup of the source
-// cluster, updates the record again, and restores the chain by timestamp in fuzzy mode into the
-// source cluster: the record ends with its value from the incremental backup.
+// cluster, deletes the record, and restores the chain by timestamp in fuzzy mode into the source
+// cluster. The backups apply oldest first, so the record ends with its value from the incremental
+// backup.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreByTimestamp() {
 	const (
 		fullAge        = 10
@@ -59,7 +64,7 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreByTimestamp() {
 	s.triggerIncrementalBackup(e)
 	s.waitForFinishedBackup(e, model.BackupTypeIncremental)
 
-	s.putRecordIn(s.client, serverNamespace, 0, 99)
+	s.deleteRecordIn(s.client, serverNamespace, 0)
 
 	status := s.restoreByTimestampInto(e, time.Now(), clusterName, dto.RestoreModeFuzzy)
 
