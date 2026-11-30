@@ -9,10 +9,10 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 )
 
-// TestServerFuzzyBackup backs up with the policy's consistency set to fuzzy: a full and an
-// incremental backup, which the server runs with backup-policy fuzzy. A fuzzy backup restores
-// only in fuzzy mode and only on its own: ABS refuses a strict restore of it, and the server a
-// fuzzy restore of the chain. A refused restore leaves the destination namespace as it was.
+// TestServerFuzzyBackup runs a full and an incremental backup with the policy's consistency set
+// to fuzzy, so the server runs them with backup-policy fuzzy. A fuzzy backup restores only in
+// fuzzy mode and only on its own. ABS refuses a strict restore of it and a fuzzy restore of the
+// chain, and a refused restore leaves the destination namespace as it was.
 func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 	const (
 		fullAge        = 10
@@ -63,7 +63,7 @@ func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 			name:    "fuzzy_by_timestamp",
 			url:     "/v1/restore/timestamp",
 			request: timestampRestoreRequest(time.Now(), destinationClusterName, dto.RestoreModeFuzzy),
-			wantErr: "a backup-ids list takes strict backups only",
+			wantErr: "the server restores more than one backup only when every one is strict",
 		},
 	}
 

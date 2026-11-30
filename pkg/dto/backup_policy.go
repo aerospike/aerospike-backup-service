@@ -78,14 +78,14 @@ type BackupPolicy struct {
 	// Maximum number of concurrent requests to server nodes.
 	// Default is to issue requests to all server nodes in parallel.
 	MaxConcurrentNodes *int `yaml:"max-concurrent-nodes,omitempty" json:"max-concurrent-nodes,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
-	// How consistent the backup must be. When it is not set, the server backs up strict.
-	// * strict: every record as of one point in time. The backup fails on any error, and takes at
-	//   least about 40 seconds however small.
+	// How consistent the backup must be. When it is not set, the server makes a strict backup.
+	// * strict: every record as of one point in time. The backup fails on any error, and takes
+	//   about 40 seconds or longer, even for a small namespace.
 	// * best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan
 	//   is complete on every node.
 	// * fuzzy: the base scan only, each record as of when it was read.
-	// A fuzzy backup restores only in restore mode fuzzy, and only on its own: a restore by
-	// timestamp that needs an incremental backup with it fails.
+	// A fuzzy backup restores only in restore mode fuzzy, and only on its own, so a restore by
+	// timestamp that needs any other backup with it fails.
 	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,best-effort,fuzzy" example:"strict" extensions:"x-nullable,x-backup-mode=server"`
 }
 

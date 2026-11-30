@@ -571,12 +571,13 @@ func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 	}
 }
 
-func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
+func TestBackupJob_Wait_WarnsOfDegradedBackup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name           string
 		recsReadFailed uint64
+		fallbackReason string
 		wantLog        string
 	}{
 		{name: "all records read"},
@@ -584,6 +585,12 @@ func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
 			name:           "records not read",
 			recsReadFailed: 3,
 			wantLog:        "level=WARN.*jobId=" + fullID + " namespace=test recordsReadFailed=3",
+		},
+		{
+			name:           "best-effort fall-back",
+			fallbackReason: "node bb9 failed",
+			wantLog: `level=WARN msg="Server backup completed as a fuzzy backup" jobId=` + fullID +
+				` namespace=test fallbackReason="node bb9 failed"`,
 		},
 	}
 
@@ -593,7 +600,7 @@ func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
 			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
 			infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(&infomodels.ResponseBackupState{
 				JobID: fullID, Namespace: "test", State: infomodels.BackupStateComplete,
-				RecsReadFailed: tt.recsReadFailed,
+				RecsReadFailed: tt.recsReadFailed, FallbackReason: tt.fallbackReason,
 			}, nil)
 			var logs bytes.Buffer
 			job := newTestBackupJob(infoClient, newBackupOperation(func() {}, 1))

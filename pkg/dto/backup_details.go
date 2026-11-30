@@ -43,6 +43,9 @@ type BackupDetails struct {
 	Compression string `yaml:"compression" json:"compression"`
 	// Encryption specifies the encryption mode used for the backup (NONE, AES128, AES256).
 	Encryption string `yaml:"encryption" json:"encryption"`
+	// The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A
+	// fuzzy backup restores only in restore mode fuzzy, and only on its own. Empty means strict.
+	Consistency string `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,fuzzy" example:"strict" extensions:"x-backup-mode=server"` //nolint:lll
 }
 
 // NewBackupDetailsFromModel creates a new BackupDetails from a model.BackupDetails.
@@ -72,6 +75,7 @@ func (d *BackupDetails) fromModel(m *model.BackupDetails, config *model.BackupCo
 	d.Encryption = m.Encryption.String()
 	d.Compression = m.Compression.String()
 	d.Storage = NewStorageFromModel(m.Storage, config)
+	d.Consistency = string(m.Consistency)
 }
 
 // finishTimestampAndDuration returns the finish time in epoch millis and the duration in

@@ -159,7 +159,7 @@ func (c *Config) validateScanMode() error {
 			continue
 		}
 		if err := rejectOptions(fmt.Sprintf("policy '%s'", name), onlyInServerMode,
-			option{"consistency", policy.Consistency != ""},
+			option{"consistency", policy.Consistency.ToModel() != ""},
 		); err != nil {
 			return err
 		}

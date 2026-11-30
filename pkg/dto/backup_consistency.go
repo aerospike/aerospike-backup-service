@@ -11,7 +11,8 @@ type BackupConsistency string
 const (
 	// BackupConsistencyStrict backs up every record as of one point in time.
 	BackupConsistencyStrict BackupConsistency = "strict"
-	// BackupConsistencyBestEffort tries a strict backup and falls back to a fuzzy one.
+	// BackupConsistencyBestEffort tries a strict backup, and keeps it as a fuzzy one when it fails
+	// after the base scan is complete.
 	BackupConsistencyBestEffort BackupConsistency = "best-effort"
 	// BackupConsistencyFuzzy runs the base scan only.
 	BackupConsistencyFuzzy BackupConsistency = "fuzzy"

@@ -1,6 +1,7 @@
 package model
 
-// BackupConsistency is how consistent a server-side backup is.
+// BackupConsistency is how consistent a server-side backup is or, in a backup policy, must be. A
+// backup is strict or fuzzy; only a policy asks for best-effort.
 type BackupConsistency string
 
 const (

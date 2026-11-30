@@ -2582,6 +2582,16 @@
                         "description": "Compression specifies the compression mode used for the backup (ZSTD or NONE).",
                         "type": "string"
                     },
+                    "consistency": {
+                        "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy, and only on its own. Empty means strict.",
+                        "type": "string",
+                        "enum": [
+                            "strict",
+                            "fuzzy"
+                        ],
+                        "x-backup-mode": "server",
+                        "example": "strict"
+                    },
                     "created": {
                         "description": "The backup time in the ISO 8601 format.",
                         "type": "string",
@@ -2694,7 +2704,7 @@
                         "nullable": true
                     },
                     "consistency": {
-                        "description": "How consistent the backup must be. When it is not set, the server backs up strict.\n* strict: every record as of one point in time. The backup fails on any error, and takes at\n  least about 40 seconds however small.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.\nA fuzzy backup restores only in restore mode fuzzy, and only on its own: a restore by\ntimestamp that needs an incremental backup with it fails.",
+                        "description": "How consistent the backup must be. When it is not set, the server makes a strict backup.\n* strict: every record as of one point in time. The backup fails on any error, and takes\n  about 40 seconds or longer, even for a small namespace.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.\nA fuzzy backup restores only in restore mode fuzzy, and only on its own, so a restore by\ntimestamp that needs any other backup with it fails.",
                         "type": "string",
                         "enum": [
                             "strict",

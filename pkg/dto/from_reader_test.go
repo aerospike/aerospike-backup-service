@@ -69,6 +69,7 @@ func TestNewBackupDetailsFromModel(t *testing.T) {
 			UDFCount:            2,
 			Compression:         model.CompressionModeNone,
 			Encryption:          model.EncryptionModeNone,
+			Consistency:         model.BackupConsistencyFuzzy,
 		},
 		"daily/backup/key",
 		storage,
@@ -91,6 +92,7 @@ func TestNewBackupDetailsFromModel(t *testing.T) {
 	assert.Equal(t, from, details.From)
 	assert.Equal(t, "test-ns", details.Namespace)
 	assert.Equal(t, uint64(100), details.RecordCount)
+	assert.Equal(t, "fuzzy", details.Consistency)
 	require.NotNil(t, details.Storage)
 }
 
