@@ -285,15 +285,34 @@ func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
 }
 
+// TestRestoreManager_RestoreByTime_FuzzyBackup checks that a fuzzy backup restores by time in
+// mode fuzzy when it is the only backup of its namespace's chain.
+func TestRestoreManager_RestoreByTime_FuzzyBackup(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	full, _ := chainOf("bar")
+	full.Consistency = model.BackupConsistencyFuzzy
+	env.expectBackups(full)
+	env.expectClient()
+	env.expectRestore(t, "bar", fullID)
+
+	jobID := env.manager.RestoreByTime(restoreAfter(full))
+
+	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
+}
+
 // TestRestoreManager_RefusesBeforeAnyJob checks that a restore the server would refuse is refused
 // before any job starts: a strict restore of a fuzzy backup, by path and by time, and a restore by
-// time whose chain of a namespace holds a fuzzy backup next to another backup, even though the
-// other namespace's chain is strict.
+// time whose chain of a namespace holds a fuzzy full or incremental backup next to another backup,
+// even though the other namespace's chain is strict.
 func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 	t.Parallel()
 
-	fuzzyFull, fuzzyIncremental := chainOf("bar")
+	fuzzyFull, barIncremental := chainOf("bar")
 	fuzzyFull.Consistency = model.BackupConsistencyFuzzy
+	barFull, fuzzyIncremental := chainOf("bar")
+	fuzzyIncremental.Consistency = model.BackupConsistencyFuzzy
 	strictFull, strictIncremental := chainOf("baz")
 
 	tests := []struct {
@@ -328,13 +347,23 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 				`restore it by path in mode "fuzzy"`,
 		},
 		{
-			name: "fuzzy restore by time of a chain",
+			name: "fuzzy restore by time of a chain with a fuzzy full backup",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
-				env.expectBackups(fuzzyFull, strictFull, fuzzyIncremental, strictIncremental)
+				env.expectBackups(fuzzyFull, strictFull, barIncremental, strictIncremental)
+
+				return env.manager.RestoreByTime(restoreAfter(barIncremental))
+			},
+			wantErr: "restore chain of namespace bar holds backup routine/" + fullID + ", which is fuzzy, and " +
+				"the server restores more than one backup only when every one is strict",
+		},
+		{
+			name: "fuzzy restore by time of a chain with a fuzzy incremental backup",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(barFull, strictFull, fuzzyIncremental, strictIncremental)
 
 				return env.manager.RestoreByTime(restoreAfter(fuzzyIncremental))
 			},
-			wantErr: "restore chain of namespace bar holds backup routine/" + fullID + ", which is fuzzy, and " +
+			wantErr: "restore chain of namespace bar holds backup routine/" + incr1ID + ", which is fuzzy, and " +
 				"the server restores more than one backup only when every one is strict",
 		},
 	}
