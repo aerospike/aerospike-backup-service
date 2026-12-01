@@ -55,7 +55,7 @@ func (policy *RetryPolicy) toLibraryModels(defaults *RetryPolicy) *models.RetryP
 		maxRetries = uint(policy.MaxRetries.Value)
 	}
 
-	return models.NewRetryPolicy(timeout, multiplier, maxRetries)
+	return models.NewRetryPolicy(timeout, multiplier, maxRetries, nil)
 }
 
 // BaseTimeoutMsOrNil returns the base timeout in milliseconds, or nil if the policy sets none.
