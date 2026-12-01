@@ -230,15 +230,22 @@ func (c *Config) validateServerMode() error {
 	return nil
 }
 
+// restoresNoLongChain reports whether no restore of the policy's backups applies more than two.
+func (p *BackupPolicy) restoresNoLongChain() bool {
+	return p != nil && (p.IncrMode.ToModel() == model.IncrModeCumulative ||
+		p.Consistency.ToModel() == model.BackupConsistencyFuzzy)
+}
+
 // chainCheckCycles is how many full backup intervals validateServerChain checks, so that a
 // schedule whose intervals differ in length, such as a monthly one, is checked at its longest.
 const chainCheckCycles = 12
 
 // validateServerChain checks that a server restore can apply every backup made between two full
 // backups: the server restores at most model.MaxServerRestoreChain backups in one job. A
-// cumulative incremental backup builds on the full backup alone, so only one is ever restored.
+// cumulative incremental backup builds on the full backup alone, so only one is ever restored, and
+// a fuzzy backup restores only on its own.
 func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
-	if routine.IncrIntervalCron == "" || policy != nil && policy.IncrMode.ToModel() == model.IncrModeCumulative {
+	if routine.IncrIntervalCron == "" || policy.restoresNoLongChain() {
 		return nil
 	}
 

@@ -33,6 +33,7 @@ func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 	fields := s.backupJobFields(jobIDOf(fullBackup.Key))
 	s.Equal("fuzzy", fields["backup-policy"])
 	s.Equal("fuzzy", fields["achieved_consistency"])
+	s.Equal("fuzzy", fullBackup.Consistency, "the listing shows the achieved consistency")
 
 	s.seedRecordsIn(s.client, serverNamespace, []int{incrementalAge})
 	s.triggerIncrementalBackup(e)
@@ -70,11 +71,13 @@ func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
 			s.putRecordIn(s.destinationClient, serverNamespace, strayKey, strayAge)
+			before := s.restoreJobIDs()
 
 			job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+tt.url, tt.request), serverJobTimeout)
 
 			s.Equal(dto.RestoreFailure, job.Status)
 			s.Contains(job.Error, tt.wantErr)
+			s.Equal(before, s.restoreJobIDs(), "a restore job started")
 			s.NotNil(s.recordBins(s.destinationClient, setName, strayKey), "the refused restore cleared the namespace")
 		})
 	}

@@ -181,6 +181,16 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 				`which only backup-mode "server" supports`,
 		},
 		{
+			name:    "no backup section with a consistency",
+			storage: local,
+			change: func(c *Config) {
+				c.ServiceConfig.Backup = nil
+				c.BackupPolicies["policy1"].Consistency = BackupConsistencyFuzzy
+			},
+			wantErr: `invalid value validation error: policy 'policy1' sets consistency, ` +
+				`which only backup-mode "server" supports`,
+		},
+		{
 			name:    "scan mode with a blank consistency",
 			mode:    BackupModeScan,
 			storage: local,
@@ -466,11 +476,12 @@ func TestValidateServerChain(t *testing.T) {
 	const daily = "0 0 0 * * *"
 
 	tests := []struct {
-		name     string
-		fullCron string
-		incrCron string
-		incrMode IncrMode
-		wantErr  bool
+		name        string
+		fullCron    string
+		incrCron    string
+		incrMode    IncrMode
+		consistency BackupConsistency
+		wantErr     bool
 	}{
 		{name: "hourly incremental backups between daily full ones", fullCron: daily, incrCron: "0 0 * * * *"},
 		{name: "no incremental backups", fullCron: daily},
@@ -484,6 +495,10 @@ func TestValidateServerChain(t *testing.T) {
 			incrCron: "0 0 * * * *", incrMode: IncrModeCumulative},
 		{name: "cumulative written in another case", fullCron: "0 0 0 * * SUN",
 			incrCron: "0 0 * * * *", incrMode: " Cumulative"},
+		{name: "fuzzy backups restore one at a time", fullCron: "0 0 0 * * SUN",
+			incrCron: "0 0 * * * *", consistency: " Fuzzy"},
+		{name: "best-effort backups are usually strict", fullCron: "0 0 0 * * SUN",
+			incrCron: "0 0 * * * *", consistency: BackupConsistencyBestEffort, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -491,7 +506,7 @@ func TestValidateServerChain(t *testing.T) {
 			t.Parallel()
 			routine := &BackupRoutine{IntervalCron: tt.fullCron, IncrIntervalCron: tt.incrCron}
 
-			err := validateServerChain(routine, &BackupPolicy{IncrMode: tt.incrMode})
+			err := validateServerChain(routine, &BackupPolicy{IncrMode: tt.incrMode, Consistency: tt.consistency})
 
 			if !tt.wantErr {
 				require.NoError(t, err)
