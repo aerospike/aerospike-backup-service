@@ -58,6 +58,8 @@ type BackupPolicy struct {
 	UseCompression *bool
 	// Maximum number of concurrent requests to server nodes.
 	MaxConcurrentNodes *int
+	// Consistency is how consistent a server-side backup must be; empty for the server default.
+	Consistency BackupConsistency
 }
 
 // IsSealedOrDefault returns the value of the Sealed property.

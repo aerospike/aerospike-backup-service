@@ -149,6 +149,8 @@ func (r *routineRunner) backupNamespace(
 		BackupRPS:           ptr.ValueOrZero(policy.RecordsPerSecond),
 		BackupWorkerThreads: ptr.ValueOrZero(policy.Parallel),
 		BackupUploadThreads: ptr.ValueOrZero(policy.ParallelWrite),
+		// The server's backup policies have the names of the consistencies.
+		Policy: infomodels.BackupPolicy(policy.Consistency),
 	})
 
 	job := &backupJob{infoClient: infoClient, jobID: jobID, record: record, logger: logger}
@@ -198,6 +200,13 @@ func (j *backupJob) Wait(ctx context.Context) error {
 				slog.String("jobId", j.jobID),
 				slog.String("namespace", status.Namespace),
 				slog.Uint64("recordsReadFailed", status.RecsReadFailed))
+		}
+		// The server completes a best-effort backup that hits a failure after the base scan as a fuzzy one.
+		if status.FallbackReason != "" {
+			j.logger.Warn("Server backup completed as a fuzzy backup",
+				slog.String("jobId", j.jobID),
+				slog.String("namespace", status.Namespace),
+				slog.String("fallbackReason", status.FallbackReason))
 		}
 
 		return nil

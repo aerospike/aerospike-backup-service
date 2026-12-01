@@ -316,6 +316,7 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 					NoIndexes:         new(true),
 					NoUdfs:            new(false),
 					WithClusterConfig: new(true),
+					Consistency:       model.BackupConsistencyFuzzy,
 				},
 			},
 			// A sealed backup is bounded by the time it started.
@@ -337,6 +338,7 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 				BackupRPS:           100,
 				BackupWorkerThreads: 2,
 				BackupUploadThreads: 3,
+				Policy:              infomodels.BackupPolicyFuzzy,
 			}},
 		},
 		{
@@ -406,6 +408,16 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 			assert.InDelta(t, 1, operation.Status().Progress, 1e-9, "every namespace counts as done")
 		})
 	}
+}
+
+// TestBackupConsistency_IsServerBackupPolicy
+// The request casts the policy's consistency to the server's backup policy, so the two are spelled alike.
+func TestBackupConsistency_IsServerBackupPolicy(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, infomodels.BackupPolicyStrict, infomodels.BackupPolicy(model.BackupConsistencyStrict))
+	assert.Equal(t, infomodels.BackupPolicyBestEffort, infomodels.BackupPolicy(model.BackupConsistencyBestEffort))
+	assert.Equal(t, infomodels.BackupPolicyFuzzy, infomodels.BackupPolicy(model.BackupConsistencyFuzzy))
 }
 
 // TestRoutineRunner_BackupNamespaces_Failures checks that a namespace that fails does not stop the
@@ -569,12 +581,13 @@ func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 	}
 }
 
-func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
+func TestBackupJob_Wait_WarnsOfDegradedBackup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name           string
 		recsReadFailed uint64
+		fallbackReason string
 		wantLog        string
 	}{
 		{name: "all records read"},
@@ -582,6 +595,12 @@ func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
 			name:           "records not read",
 			recsReadFailed: 3,
 			wantLog:        "level=WARN.*jobId=" + fullID + " namespace=test recordsReadFailed=3",
+		},
+		{
+			name:           "best-effort fall-back",
+			fallbackReason: "node bb9 failed",
+			wantLog: `level=WARN msg="Server backup completed as a fuzzy backup" jobId=` + fullID +
+				` namespace=test fallbackReason="node bb9 failed"`,
 		},
 	}
 
@@ -591,7 +610,7 @@ func TestBackupJob_Wait_WarnsOfUnreadRecords(t *testing.T) {
 			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
 			infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(&infomodels.ResponseBackupState{
 				JobID: fullID, Namespace: "test", State: infomodels.BackupStateComplete,
-				RecsReadFailed: tt.recsReadFailed,
+				RecsReadFailed: tt.recsReadFailed, FallbackReason: tt.fallbackReason,
 			}, nil)
 			var logs bytes.Buffer
 			job := newTestBackupJob(infoClient, newBackupOperation(func() {}, 1))

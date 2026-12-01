@@ -139,17 +139,39 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("service validation error: %w", err)
 	}
 
+	return c.validateBackupMode()
+}
+
+// validateBackupMode checks the routines, policies and storage against the service's backup mode.
+func (c *Config) validateBackupMode() error {
+	if c.ServiceConfig.Backup == nil || c.ServiceConfig.Backup.BackupMode.ToModel() != model.BackupModeServer {
+		return c.validateScanMode()
+	}
+
 	return c.validateServerMode()
+}
+
+// validateScanMode checks that in the scan backup mode no policy sets an option of the server
+// backup mode.
+func (c *Config) validateScanMode() error {
+	for name, policy := range c.BackupPolicies {
+		if policy == nil { // an empty policy sets nothing.
+			continue
+		}
+		if err := rejectOptions(fmt.Sprintf("policy '%s'", name), onlyInServerMode,
+			option{"consistency", policy.Consistency.ToModel() != ""},
+		); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // validateServerMode checks that in the server backup mode every routine backs up to S3 storage,
 // the only storage the server writes to, and that no routine, policy or S3 storage sets an option
 // the server has no equivalent for.
 func (c *Config) validateServerMode() error {
-	if c.ServiceConfig.Backup == nil || c.ServiceConfig.Backup.BackupMode.ToModel() != model.BackupModeServer {
-		return nil
-	}
-
 	for name, routine := range c.BackupRoutines {
 		if storage, ok := c.Storage[routine.Storage]; ok && storage.S3Storage == nil {
 			return fmt.Errorf("backup routine '%s' validation error: %w: storage %q is not S3 storage, "+
@@ -208,15 +230,22 @@ func (c *Config) validateServerMode() error {
 	return nil
 }
 
+// restoresNoLongChain reports whether no restore of the policy's backups applies more than two.
+func (p *BackupPolicy) restoresNoLongChain() bool {
+	return p != nil && (p.IncrMode.ToModel() == model.IncrModeCumulative ||
+		p.Consistency.ToModel() == model.BackupConsistencyFuzzy)
+}
+
 // chainCheckCycles is how many full backup intervals validateServerChain checks, so that a
 // schedule whose intervals differ in length, such as a monthly one, is checked at its longest.
 const chainCheckCycles = 12
 
 // validateServerChain checks that a server restore can apply every backup made between two full
 // backups: the server restores at most model.MaxServerRestoreChain backups in one job. A
-// cumulative incremental backup builds on the full backup alone, so only one is ever restored.
+// cumulative incremental backup builds on the full backup alone, so only one is ever restored, and
+// a fuzzy backup restores only on its own.
 func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
-	if routine.IncrIntervalCron == "" || policy != nil && policy.IncrMode == IncrModeCumulative {
+	if routine.IncrIntervalCron == "" || policy.restoresNoLongChain() {
 		return nil
 	}
 
