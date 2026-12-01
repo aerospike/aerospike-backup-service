@@ -230,7 +230,7 @@ func (c *Config) validateServerMode() error {
 	return nil
 }
 
-// restoresNoLongChain reports whether no restore of the policy's backups applies more than two.
+// restoresNoLongChain reports whether every restore job applies at most two of the policy's backups.
 func (p *BackupPolicy) restoresNoLongChain() bool {
 	return p != nil && (p.IncrMode.ToModel() == model.IncrModeCumulative ||
 		p.Consistency.ToModel() == model.BackupConsistencyFuzzy)
@@ -243,7 +243,7 @@ const chainCheckCycles = 12
 // validateServerChain checks that a server restore can apply every backup made between two full
 // backups: the server restores at most model.MaxServerRestoreChain backups in one job. A
 // cumulative incremental backup builds on the full backup alone, so only one is ever restored, and
-// a fuzzy backup restores only on its own.
+// a fuzzy backup is restored by a job of its own.
 func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
 	if routine.IncrIntervalCron == "" || policy.restoresNoLongChain() {
 		return nil
@@ -262,7 +262,7 @@ func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
 
 		if incr.FireCount(start, end, model.MaxServerRestoreChain) == model.MaxServerRestoreChain {
 			return fmt.Errorf("%w: incr-interval-cron %q runs more than %d incremental backups between "+
-				"two full backups of interval-cron %q, while a server restore applies at most %d backups; "+
+				"two full backups of interval-cron %q, while a server restore in strict mode applies at most %d backups; "+
 				"run full backups more often, incremental ones less often, or set incr-mode %q",
 				errInvalidValue, routine.IncrIntervalCron, model.MaxServerRestoreChain-1,
 				routine.IntervalCron, model.MaxServerRestoreChain, IncrModeCumulative)

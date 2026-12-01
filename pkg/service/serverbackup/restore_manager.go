@@ -15,7 +15,8 @@ import (
 )
 
 // restoreManager restores server backups. It asks the server to run one restore job for each
-// namespace. The embedded holder keeps the jobs and answers the status, cancel and listing calls.
+// namespace, or several in a row for a chain that holds a backup that is not strict. The embedded
+// holder keeps the jobs and answers the status, cancel and listing calls.
 type restoreManager struct {
 	*service.RestoreJobsHolder
 
@@ -97,7 +98,8 @@ func (m *restoreManager) restoreBackup(
 }
 
 // RestoreByTime starts, in the background, the restore of the routine's namespaces to the
-// request's time. The chain of each namespace is restored by one server restore job.
+// request's time. The chain of each namespace is restored by one server restore job, or by
+// several in a row when it holds a backup that is not strict.
 func (m *restoreManager) RestoreByTime(request *model.RestoreTimestampRequest) model.RestoreJobID {
 	jobID, ctx := m.NewJob()
 
@@ -133,11 +135,11 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
-	if err := checkChains(chains); err != nil {
+	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
 		return err
 	}
 
-	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
+	if err := checkFirstJobs(chains); err != nil {
 		return err
 	}
 
@@ -160,7 +162,7 @@ func (m *restoreManager) restoreToTime(
 	for namespace, chain := range chains {
 		wg.Go(func() {
 			nsLogger := logger.With(slog.String("namespace", namespace))
-			err := m.restoreChain(ctx, client.InfoClient(), jobID, request.Policy, chain.Backups(), nsLogger)
+			err := m.restoreInOrder(ctx, client.InfoClient(), jobID, request.Policy, chain.Backups(), nsLogger)
 			if err == nil {
 				return
 			}
@@ -178,26 +180,54 @@ func (m *restoreManager) restoreToTime(
 	return errs
 }
 
-// checkChains refuses, before any job starts, a chain the server would refuse in either mode, so
-// that no namespace is restored while another is refused. The server restores at most
-// [model.MaxServerRestoreChain] backups in one job, and more than one only when every one is strict.
-func checkChains(chains map[string]service.RestoreChain) error {
+// checkFirstJobs refuses, before any job starts, a chain whose first server restore job would
+// apply more backups than the server restores in one job.
+func checkFirstJobs(chains map[string]service.RestoreChain) error {
 	for namespace, chain := range chains {
-		backups := chain.Backups()
-		if len(backups) > model.MaxServerRestoreChain {
-			return fmt.Errorf("restore chain of namespace %s has %d backups, the server restores at most %d in one job",
-				namespace, len(backups), model.MaxServerRestoreChain)
+		if n := firstJobLen(chain.Backups()); n > model.MaxServerRestoreChain {
+			return fmt.Errorf("restore chain of namespace %s starts with %d strict backups, "+
+				"the server restores at most %d in one job", namespace, n, model.MaxServerRestoreChain)
 		}
+	}
 
-		if len(backups) == 1 {
-			continue
-		}
+	return nil
+}
 
-		for _, b := range backups {
-			if !isStrict(b) {
-				return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
-					"restores more than one backup only when every one is strict", namespace, b.Key, b.Consistency)
-			}
+// firstJobLen returns how many backups of a chain its first server restore job applies: the full
+// backup and the strict backups right after it, since a job of several takes strict backups only.
+func firstJobLen(backups []model.BackupDetails) int {
+	strict := 0
+	for strict < len(backups) && isStrict(backups[strict]) {
+		strict++
+	}
+
+	// A full backup that is not strict is the first job alone.
+	return max(strict, 1)
+}
+
+// restoreInOrder restores a namespace's chain with one server restore job after another, and stops
+// at the first that fails. A backup that is a job of its own applies none of the deletes it holds.
+func (m *restoreManager) restoreInOrder(
+	ctx context.Context,
+	infoClient backup.ServerBackupInfo,
+	jobID model.RestoreJobID,
+	policy model.RestorePolicy,
+	backups []model.BackupDetails,
+	logger *slog.Logger,
+) error {
+	first := firstJobLen(backups)
+	if first < len(backups) {
+		logger.Warn("Restoring the chain one backup per server job from this backup on, which applies no deletes",
+			slog.String("backup", backups[first].Key))
+	}
+
+	if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[:first], logger); err != nil {
+		return err
+	}
+
+	for i := first; i < len(backups); i++ {
+		if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[i:i+1], logger); err != nil {
+			return fmt.Errorf("restored %d of the chain's backups, but not backup %s: %w", i, backups[i].Key, err)
 		}
 	}
 

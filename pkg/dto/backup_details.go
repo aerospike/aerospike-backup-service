@@ -44,8 +44,7 @@ type BackupDetails struct {
 	// Encryption specifies the encryption mode used for the backup (NONE, AES128, AES256).
 	Encryption string `yaml:"encryption" json:"encryption"`
 	// The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A
-	// fuzzy backup restores only in restore mode fuzzy, and only on its own. A server-side backup
-	// without it is strict.
+	// fuzzy backup restores only in restore mode fuzzy. A server-side backup without it is strict.
 	Consistency string `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,fuzzy" example:"strict" extensions:"x-backup-mode=server"` //nolint:lll
 }
 
