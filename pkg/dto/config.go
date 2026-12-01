@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -184,7 +185,8 @@ func (c *Config) validateServerMode() error {
 		); err != nil {
 			return err
 		}
-		if err := validateServerChain(routine, c.BackupPolicies[routine.BackupPolicy]); err != nil {
+		policy := cmp.Or(c.BackupPolicies[routine.BackupPolicy], &BackupPolicy{})
+		if err := validateServerChain(routine, policy); err != nil {
 			return fmt.Errorf("backup routine '%s' validation error: %w", name, err)
 		}
 	}
@@ -230,22 +232,24 @@ func (c *Config) validateServerMode() error {
 	return nil
 }
 
-// restoresNoLongChain reports whether every restore job applies at most two of the policy's backups.
-func (p *BackupPolicy) restoresNoLongChain() bool {
-	return p != nil && (p.IncrMode.ToModel() == model.IncrModeCumulative ||
-		p.Consistency.ToModel() == model.BackupConsistencyFuzzy)
-}
-
 // chainCheckCycles is how many full backup intervals validateServerChain checks, so that a
 // schedule whose intervals differ in length, such as a monthly one, is checked at its longest.
 const chainCheckCycles = 12
 
 // validateServerChain checks that a server restore can apply every backup made between two full
-// backups: the server restores at most model.MaxServerRestoreChain backups in one job. A
-// cumulative incremental backup builds on the full backup alone, so only one is ever restored, and
-// a fuzzy backup is restored by a job of its own.
+// backups: the server restores at most model.MaxServerRestoreChain backups in one job.
 func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
-	if routine.IncrIntervalCron == "" || policy.restoresNoLongChain() {
+	if routine.IncrIntervalCron == "" {
+		return nil
+	}
+
+	// A cumulative policy restores the full backup and one incremental only.
+	if policy.IncrMode.ToModel() == model.IncrModeCumulative {
+		return nil
+	}
+
+	// A fuzzy policy restores each backup in a job of its own.
+	if policy.Consistency.ToModel() == model.BackupConsistencyFuzzy {
 		return nil
 	}
 
