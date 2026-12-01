@@ -14,9 +14,8 @@ import (
 	"github.com/aerospike/backup-go"
 )
 
-// restoreManager restores server backups. It asks the server to run one restore job for each
-// namespace, or several in a row for a chain that holds a backup that is not strict. The embedded
-// holder keeps the jobs and answers the status, cancel and listing calls.
+// restoreManager restores server backups. The embedded holder keeps the jobs and answers the
+// status, cancel and listing calls.
 type restoreManager struct {
 	*service.RestoreJobsHolder
 
@@ -97,9 +96,7 @@ func (m *restoreManager) restoreBackup(
 	return m.restoreChain(ctx, client.InfoClient(), jobID, request.Policy, backups, nsLogger)
 }
 
-// RestoreByTime starts, in the background, the restore of the routine's namespaces to the
-// request's time. The chain of each namespace is restored by one server restore job, or by
-// several in a row when it holds a backup that is not strict.
+// RestoreByTime starts, in the background, the restore of the routine's namespaces to the request's time.
 func (m *restoreManager) RestoreByTime(request *model.RestoreTimestampRequest) model.RestoreJobID {
 	jobID, ctx := m.NewJob()
 
