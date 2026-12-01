@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"sync"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -194,10 +193,11 @@ func checkChains(chains map[string]service.RestoreChain) error {
 			continue
 		}
 
-		if i := slices.IndexFunc(backups, func(b model.BackupDetails) bool { return !isStrict(b) }); i >= 0 {
-			return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
-				"restores more than one backup only when every one is strict", namespace, backups[i].Key,
-				backups[i].Consistency)
+		for _, b := range backups {
+			if !isStrict(b) {
+				return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
+					"restores more than one backup only when every one is strict", namespace, b.Key, b.Consistency)
+			}
 		}
 	}
 
