@@ -625,10 +625,10 @@ func expectOpen(infoClient *aerospike.MockInfoGetter, jobID string) {
 	)
 }
 
-// chainBackup returns the details of a backup of namespace bar, as the catalog lists it.
+// chainBackup returns the details of a strict backup of namespace bar, as the catalog lists it.
 func chainBackup(backupID string) model.BackupDetails {
 	return model.BackupDetails{
-		BackupMetadata: model.BackupMetadata{Namespace: "bar"},
+		BackupMetadata: model.BackupMetadata{Namespace: "bar", Consistency: model.BackupConsistencyStrict},
 		Key:            backupKey("routine", backupID),
 		Storage:        &model.S3Storage{Bucket: "bucket", S3Region: "us-east-1", Path: "backups"},
 	}
