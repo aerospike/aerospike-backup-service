@@ -82,15 +82,15 @@ func (m *restoreManager) restoreBackup(
 
 	backups := []model.BackupDetails{details}
 
+	if err := m.validator.ValidatePath(request, backups); err != nil {
+		return err
+	}
+
 	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
 	if err != nil {
 		return err
 	}
 	defer m.clientManager.Close(client)
-
-	if err := m.validator.ValidatePath(ctx, request, client.InfoClient(), backups); err != nil {
-		return err
-	}
 
 	nsLogger := logger.With(slog.String("namespace", details.Namespace))
 
@@ -138,6 +138,10 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
+	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
+		return err
+	}
+
 	service.LogChainGaps(chains, logger)
 
 	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
@@ -145,11 +149,6 @@ func (m *restoreManager) restoreToTime(
 		return fmt.Errorf("failed to get client for cluster %s: %w", request.DestinationCluster.Label(), err)
 	}
 	defer m.clientManager.Close(client)
-
-	err = m.validator.ValidateTimestamp(ctx, request, client.InfoClient(), service.AllBackups(chains))
-	if err != nil {
-		return err
-	}
 
 	var (
 		wg   sync.WaitGroup

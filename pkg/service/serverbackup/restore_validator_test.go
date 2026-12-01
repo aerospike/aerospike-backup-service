@@ -59,9 +59,8 @@ func TestRestoreValidator(t *testing.T) {
 			policy := model.RestorePolicy{Mode: tt.mode}
 
 			errs := map[string]error{
-				"by path": validator.ValidatePath(t.Context(), &model.RestoreRequest{Policy: policy}, nil, tt.backups),
-				"by timestamp": validator.ValidateTimestamp(t.Context(),
-					&model.RestoreTimestampRequest{Policy: policy}, nil, tt.backups),
+				"by path":      validator.ValidatePath(&model.RestoreRequest{Policy: policy}, tt.backups),
+				"by timestamp": validator.ValidateTimestamp(&model.RestoreTimestampRequest{Policy: policy}, tt.backups),
 			}
 
 			for name, err := range errs {
