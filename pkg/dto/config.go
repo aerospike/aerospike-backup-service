@@ -266,7 +266,7 @@ func validateServerChain(routine *BackupRoutine, policy *BackupPolicy) error {
 
 		if incr.FireCount(start, end, model.MaxServerRestoreChain) == model.MaxServerRestoreChain {
 			return fmt.Errorf("%w: incr-interval-cron %q runs more than %d incremental backups between "+
-				"two full backups of interval-cron %q, while a server restore in strict mode applies at most %d backups; "+
+				"two full backups of interval-cron %q, while a server restore job applies at most %d backups; "+
 				"run full backups more often, incremental ones less often, or set incr-mode %q",
 				errInvalidValue, routine.IncrIntervalCron, model.MaxServerRestoreChain-1,
 				routine.IntervalCron, model.MaxServerRestoreChain, IncrModeCumulative)

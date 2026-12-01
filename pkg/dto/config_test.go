@@ -546,7 +546,7 @@ func TestValidateServerChain(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, errInvalidValue)
-			require.ErrorContains(t, err, "a server restore in strict mode applies at most 32 backups")
+			require.ErrorContains(t, err, "a server restore job applies at most 32 backups")
 		})
 	}
 }
