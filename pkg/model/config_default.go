@@ -108,7 +108,6 @@ var StorageRetryPolicy = struct {
 		BaseTimeout: 1 * time.Second,
 		MaxRetries:  100,
 		Multiplier:  1.1,
-		ShouldRetry: backup.RetryableStorage,
 	},
 	MaxBackoffDuration: 2 * time.Minute,
 	MaxRequestTimeout:  10 * time.Minute,
