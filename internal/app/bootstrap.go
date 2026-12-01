@@ -262,7 +262,6 @@ func newScanBackupMode(
 }
 
 // newServerBackupMode wires backups that the Aerospike server writes to S3 itself.
-// Its restore validator is a placeholder for now.
 func newServerBackupMode(
 	config *model.Config,
 	operations storage.Operations,

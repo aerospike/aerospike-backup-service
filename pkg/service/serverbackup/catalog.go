@@ -247,6 +247,7 @@ func toBackupDetails(metadata listermodels.Metadata, st model.Storage, folder st
 			Namespace:   metadata.Namespace,
 			Compression: model.CompressionModeNone,
 			Encryption:  model.EncryptionModeNone,
+			Consistency: model.BackupConsistency(metadata.AchievedConsistency),
 		},
 		backupKey(folder, metadata.BackupID),
 		st,

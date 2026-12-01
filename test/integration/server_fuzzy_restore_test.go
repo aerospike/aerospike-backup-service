@@ -9,6 +9,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto/decoder"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
+	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 )
 
 // TestServerFuzzyRestoreIntoSource backs up the source cluster and restores the backup in fuzzy
@@ -139,6 +140,52 @@ func (s *ServerBackupSuite) TestServerRestoreRequestRejected() {
 			s.Equal(http.StatusBadRequest, status)
 			s.Contains(string(response), tt.wantErr)
 			s.Equal(before, s.restoreJobIDs(), "a restore job started")
+		})
+	}
+}
+
+// TestServerStrictRestoreOfFuzzyBackupRejected seeds a fuzzy backup and restores it in strict
+// mode, by path and by timestamp. ABS refuses each restore before the server is asked, so the
+// destination namespace keeps its records. The backup is seeded, since the refusal reads only its
+// metadata.
+func (s *ServerBackupSuite) TestServerStrictRestoreOfFuzzyBackupRejected() {
+	const strayKey = 7
+
+	key := s.seedServerBackup(s.storagePath(), listermodels.Metadata{
+		BackupID: "250101T000000-fuz1", Namespace: serverNamespace, Status: listermodels.BackupStatusComplete,
+		AchievedConsistency: listermodels.AchievedConsistencyFuzzy,
+	})
+	e := s.setupEnv(s.serverBackupConfig)
+
+	tests := []struct {
+		name    string
+		url     string
+		request any
+	}{
+		{
+			name: "by path",
+			url:  "/v1/restore/full",
+			request: pathRestoreRequest(key, destinationClusterName,
+				&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}}),
+		},
+		{
+			name:    "by timestamp",
+			url:     "/v1/restore/timestamp",
+			request: timestampRestoreRequest(time.Now(), destinationClusterName, dto.RestoreModeStrict),
+		},
+	}
+
+	for _, tt := range tests {
+		s.Run(tt.name, func() {
+			s.putRecordIn(s.destinationClient, serverNamespace, strayKey, 70)
+			before := s.restoreJobIDs()
+
+			job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+tt.url, tt.request), serverJobTimeout)
+
+			s.Equal(dto.RestoreFailure, job.Status)
+			s.Contains(job.Error, `backup `+key+` is fuzzy, and mode "strict" restores strict backups only`)
+			s.Equal(before, s.restoreJobIDs(), "a restore job started")
+			s.NotNil(s.recordBins(s.destinationClient, setName, strayKey), "the refused restore cleared the namespace")
 		})
 	}
 }

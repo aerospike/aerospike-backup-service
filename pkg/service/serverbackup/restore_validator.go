@@ -1,35 +1,21 @@
 package serverbackup
 
 import (
-	"context"
+	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/backup-go"
 )
 
 // RestoreValidator checks whether a server restore can run, before the server is asked to run it.
 type RestoreValidator interface {
 	// ValidatePath validates the restore of the one backup a request names by its key.
-	ValidatePath(
-		ctx context.Context,
-		request *model.RestoreRequest,
-		infoGetter backup.InfoGetter,
-		backups []model.BackupDetails,
-	) error
+	ValidatePath(request *model.RestoreRequest, backups []model.BackupDetails) error
 	// ValidateTimestamp validates a restore to a point in time over the backups it would apply.
-	ValidateTimestamp(
-		ctx context.Context,
-		request *model.RestoreTimestampRequest,
-		infoGetter backup.InfoGetter,
-		backups []model.BackupDetails,
-	) error
+	ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error
 }
 
-// restoreValidator is a temporary placeholder. It accepts every restore, so the only refusal a
-// restore can meet is the server's own, which fails the restore job. The checks of the scan mode
-// do not carry over, because most of them are about options a server restore does not have, such
-// as compression. A server restore needs its own checks, the first being that no backup of the
-// same namespace is running.
+// restoreValidator refuses a restore that the server would refuse only after it has cleared the
+// destination namespace.
 type restoreValidator struct{}
 
 var _ RestoreValidator = restoreValidator{}
@@ -39,14 +25,33 @@ func NewRestoreValidator() RestoreValidator {
 	return restoreValidator{}
 }
 
-func (restoreValidator) ValidatePath(
-	context.Context, *model.RestoreRequest, backup.InfoGetter, []model.BackupDetails,
-) error {
+func (restoreValidator) ValidatePath(request *model.RestoreRequest, backups []model.BackupDetails) error {
+	return checkStrictSources(request.Policy.Mode, backups)
+}
+
+func (restoreValidator) ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error {
+	return checkStrictSources(request.Policy.Mode, backups)
+}
+
+// checkStrictSources refuses a strict restore of a backup that is not strict, which the server
+// refuses only once the namespace is cleared.
+func checkStrictSources(mode model.RestoreMode, backups []model.BackupDetails) error {
+	if mode != model.RestoreModeStrict {
+		return nil
+	}
+
+	for _, b := range backups {
+		if !isStrict(b) {
+			return fmt.Errorf("backup %s is %s, and mode %q restores strict backups only; "+
+				"restore it by path in mode %q", b.Key, b.Consistency, model.RestoreModeStrict, model.RestoreModeFuzzy)
+		}
+	}
+
 	return nil
 }
 
-func (restoreValidator) ValidateTimestamp(
-	context.Context, *model.RestoreTimestampRequest, backup.InfoGetter, []model.BackupDetails,
-) error {
-	return nil
+// isStrict reports whether the server-side backup is strict. A backup without a recorded consistency
+// counts as strict, as the server treats it.
+func isStrict(b model.BackupDetails) bool {
+	return b.Consistency == "" || b.Consistency == model.BackupConsistencyStrict
 }

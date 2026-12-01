@@ -81,15 +81,15 @@ func (m *restoreManager) restoreBackup(
 
 	backups := []model.BackupDetails{details}
 
+	if err := m.validator.ValidatePath(request, backups); err != nil {
+		return err
+	}
+
 	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
 	if err != nil {
 		return err
 	}
 	defer m.clientManager.Close(client)
-
-	if err := m.validator.ValidatePath(ctx, request, client.InfoClient(), backups); err != nil {
-		return err
-	}
 
 	nsLogger := logger.With(slog.String("namespace", details.Namespace))
 
@@ -133,7 +133,11 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
-	if err := checkChainLengths(chains); err != nil {
+	if err := checkChains(chains); err != nil {
+		return err
+	}
+
+	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
 		return err
 	}
 
@@ -144,11 +148,6 @@ func (m *restoreManager) restoreToTime(
 		return fmt.Errorf("failed to get client for cluster %s: %w", request.DestinationCluster.Label(), err)
 	}
 	defer m.clientManager.Close(client)
-
-	err = m.validator.ValidateTimestamp(ctx, request, client.InfoClient(), service.AllBackups(chains))
-	if err != nil {
-		return err
-	}
 
 	var (
 		wg   sync.WaitGroup
@@ -179,13 +178,26 @@ func (m *restoreManager) restoreToTime(
 	return errs
 }
 
-// checkChainLengths refuses a restore whose chain is longer than the server restores in one job,
-// before any job starts, so that no namespace is restored while another is refused.
-func checkChainLengths(chains map[string]service.RestoreChain) error {
+// checkChains refuses, before any job starts, a chain the server would refuse in either mode, so
+// that no namespace is restored while another is refused. The server restores at most
+// [model.MaxServerRestoreChain] backups in one job, and more than one only when every one is strict.
+func checkChains(chains map[string]service.RestoreChain) error {
 	for namespace, chain := range chains {
-		if length := len(chain.Backups()); length > model.MaxServerRestoreChain {
+		backups := chain.Backups()
+		if len(backups) > model.MaxServerRestoreChain {
 			return fmt.Errorf("restore chain of namespace %s has %d backups, the server restores at most %d in one job",
-				namespace, length, model.MaxServerRestoreChain)
+				namespace, len(backups), model.MaxServerRestoreChain)
+		}
+
+		if len(backups) == 1 {
+			continue
+		}
+
+		for _, b := range backups {
+			if !isStrict(b) {
+				return fmt.Errorf("restore chain of namespace %s holds backup %s, which is %s, and the server "+
+					"restores more than one backup only when every one is strict", namespace, b.Key, b.Consistency)
+			}
 		}
 	}
 

@@ -285,6 +285,101 @@ func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
 }
 
+// TestRestoreManager_RestoreByTime_FuzzyBackup checks that a fuzzy backup restores by time in
+// mode fuzzy when it is the only backup of its namespace's chain.
+func TestRestoreManager_RestoreByTime_FuzzyBackup(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	full, _ := chainOf("bar")
+	full.Consistency = model.BackupConsistencyFuzzy
+	env.expectBackups(full)
+	env.expectClient()
+	env.expectRestore(t, "bar", fullID)
+
+	jobID := env.manager.RestoreByTime(restoreAfter(full))
+
+	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
+}
+
+// TestRestoreManager_RefusesBeforeAnyJob checks that a restore the server would refuse is refused
+// before any job starts: a strict restore of a fuzzy backup, by path and by time, and a restore by
+// time whose chain of a namespace holds a fuzzy full or incremental backup next to another backup,
+// even though the other namespace's chain is strict.
+func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
+	t.Parallel()
+
+	fuzzyFull, barIncremental := chainOf("bar")
+	fuzzyFull.Consistency = model.BackupConsistencyFuzzy
+	barFull, fuzzyIncremental := chainOf("bar")
+	fuzzyIncremental.Consistency = model.BackupConsistencyFuzzy
+	strictFull, strictIncremental := chainOf("baz")
+
+	tests := []struct {
+		name    string
+		start   func(env *restoreManagerEnv) model.RestoreJobID
+		wantErr string
+	}{
+		{
+			name: "strict restore by path",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(fuzzyFull, nil)
+				request := restoreRequestOf(fuzzyFull)
+				request.Policy = strictPolicy
+
+				return env.manager.Restore(request)
+			},
+			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
+				`restore it by path in mode "fuzzy"`,
+		},
+		{
+			name: "strict restore by time",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(fuzzyFull)
+				request := restoreAfter(fuzzyFull)
+				request.Policy = strictPolicy
+
+				return env.manager.RestoreByTime(request)
+			},
+			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
+				`restore it by path in mode "fuzzy"`,
+		},
+		{
+			name: "fuzzy restore by time of a chain with a fuzzy full backup",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(fuzzyFull, strictFull, barIncremental, strictIncremental)
+
+				return env.manager.RestoreByTime(restoreAfter(barIncremental))
+			},
+			wantErr: "restore chain of namespace bar holds backup routine/" + fullID + ", which is fuzzy, and " +
+				"the server restores more than one backup only when every one is strict",
+		},
+		{
+			name: "fuzzy restore by time of a chain with a fuzzy incremental backup",
+			start: func(env *restoreManagerEnv) model.RestoreJobID {
+				env.expectBackups(barFull, strictFull, fuzzyIncremental, strictIncremental)
+
+				return env.manager.RestoreByTime(restoreAfter(fuzzyIncremental))
+			},
+			wantErr: "restore chain of namespace bar holds backup routine/" + incr1ID + ", which is fuzzy, and " +
+				"the server restores more than one backup only when every one is strict",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			// No client is expected, so a refused restore that connects to the cluster fails the test.
+			env := newRestoreManagerEnv(t)
+
+			status := env.waitForJob(t, tt.start(env))
+
+			assert.Equal(t, model.RestoreFailure, status.Status)
+			require.EqualError(t, status.Error, tt.wantErr)
+		})
+	}
+}
+
 // TestRestoreManager_HoldsRoutineStorage checks that a restore read-locks its routine from its
 // first catalog read until the server job ends, and releases it afterwards. A read lock lets
 // restores of one routine run side by side.

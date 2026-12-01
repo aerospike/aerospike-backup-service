@@ -62,6 +62,8 @@ type BackupMetadata struct {
 	Compression CompressionMode
 	// Encryption specifies the encryption mode used for the backup (NONE, AES128, AES256).
 	Encryption EncryptionMode
+	// Consistency is what a server-side backup achieved. Empty for a scan backup.
+	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty"`
 }
 
 // NewMetadataFromBytes creates a new Metadata object from a byte slice.
