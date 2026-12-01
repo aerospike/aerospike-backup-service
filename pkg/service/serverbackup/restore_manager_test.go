@@ -324,7 +324,6 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 			name: "strict restore by path",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
 				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(fuzzyFull, nil)
-				env.expectClient()
 				request := restoreRequestOf(fuzzyFull)
 				request.Policy = strictPolicy
 
@@ -337,7 +336,6 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 			name: "strict restore by time",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
 				env.expectBackups(fuzzyFull)
-				env.expectClient()
 				request := restoreAfter(fuzzyFull)
 				request.Policy = strictPolicy
 
@@ -371,7 +369,7 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			// The info client expects no call, so a job the manager starts fails the test.
+			// No client is expected, so a refused restore that connects to the cluster fails the test.
 			env := newRestoreManagerEnv(t)
 
 			status := env.waitForJob(t, tt.start(env))

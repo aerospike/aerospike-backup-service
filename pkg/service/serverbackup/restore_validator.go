@@ -1,29 +1,17 @@
 package serverbackup
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/backup-go"
 )
 
 // RestoreValidator checks whether a server restore can run, before the server is asked to run it.
 type RestoreValidator interface {
 	// ValidatePath validates the restore of the one backup a request names by its key.
-	ValidatePath(
-		ctx context.Context,
-		request *model.RestoreRequest,
-		infoGetter backup.InfoGetter,
-		backups []model.BackupDetails,
-	) error
+	ValidatePath(request *model.RestoreRequest, backups []model.BackupDetails) error
 	// ValidateTimestamp validates a restore to a point in time over the backups it would apply.
-	ValidateTimestamp(
-		ctx context.Context,
-		request *model.RestoreTimestampRequest,
-		infoGetter backup.InfoGetter,
-		backups []model.BackupDetails,
-	) error
+	ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error
 }
 
 // restoreValidator refuses a restore that the server would refuse only after it has cleared the
@@ -37,15 +25,11 @@ func NewRestoreValidator() RestoreValidator {
 	return restoreValidator{}
 }
 
-func (restoreValidator) ValidatePath(
-	_ context.Context, request *model.RestoreRequest, _ backup.InfoGetter, backups []model.BackupDetails,
-) error {
+func (restoreValidator) ValidatePath(request *model.RestoreRequest, backups []model.BackupDetails) error {
 	return checkStrictSources(request.Policy.Mode, backups)
 }
 
-func (restoreValidator) ValidateTimestamp(
-	_ context.Context, request *model.RestoreTimestampRequest, _ backup.InfoGetter, backups []model.BackupDetails,
-) error {
+func (restoreValidator) ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error {
 	return checkStrictSources(request.Policy.Mode, backups)
 }
 
