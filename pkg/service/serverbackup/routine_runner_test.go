@@ -410,9 +410,6 @@ func TestRoutineRunner_BackupNamespaces_Requests(t *testing.T) {
 	}
 }
 
-// TestRoutineRunner_BackupNamespaces_Failures checks that a namespace that fails does not stop the
-// others, and that the run fails with the error of each namespace that failed.
-// The request casts the policy's consistency to the server's backup policy, so the two are spelled alike.
 func TestBackupConsistency_IsServerBackupPolicy(t *testing.T) {
 	t.Parallel()
 
@@ -421,6 +418,9 @@ func TestBackupConsistency_IsServerBackupPolicy(t *testing.T) {
 	assert.Equal(t, infomodels.BackupPolicyFuzzy, infomodels.BackupPolicy(model.BackupConsistencyFuzzy))
 }
 
+// TestRoutineRunner_BackupNamespaces_Failures checks that a namespace that fails does not stop the
+// others, and that the run fails with the error of each namespace that failed.
+// The request casts the policy's consistency to the server's backup policy, so the two are spelled alike.
 func TestRoutineRunner_BackupNamespaces_Failures(t *testing.T) {
 	t.Parallel()
 	ctrl := gomock.NewController(t)
