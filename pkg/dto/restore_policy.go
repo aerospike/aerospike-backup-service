@@ -14,7 +14,7 @@ type BaseRestorePolicy struct {
 	// server, and not allowed otherwise.
 	// * strict: the namespace is taken from clients, cleared and loaded from the backups, so it
 	//   holds exactly the backed-up data. Every record the namespace held is deleted. It restores
-	//   strict backups only.
+	//   strict backups only, and by path only a full backup.
 	// * fuzzy: the backed-up records are written into the live namespace, which clients keep
 	//   using, as a scan restore writes them by default. A record the namespace also holds is
 	//   updated only when its generation is lower than the backup copy's, and its bins the backup
