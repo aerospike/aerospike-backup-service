@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -48,26 +49,29 @@ func TestNewRoutineTracker(t *testing.T) {
 
 func TestGetState_BlockingAndTimeout(t *testing.T) {
 	t.Parallel()
-	tracker := newRoutineTracker()
 
-	// Test timeout
-	snapshot, err := tracker.getState(10 * time.Millisecond)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Nil(t, snapshot)
+	// The clock is fake, so the wait is exactly as long as the scan takes.
+	synctest.Test(t, func(t *testing.T) {
+		tracker := newRoutineTracker()
 
-	// Test blocking and unblocking
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		tracker.markScanDone()
-	}()
+		// Test timeout
+		snapshot, err := tracker.getState(10 * time.Millisecond)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Nil(t, snapshot)
 
-	start := time.Now()
-	snapshot, err = tracker.getState(100 * time.Millisecond)
-	duration := time.Since(start)
+		// Test blocking and unblocking
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			tracker.markScanDone()
+		}()
 
-	require.NoError(t, err)
-	assert.NotNil(t, snapshot)
-	assert.GreaterOrEqual(t, duration, 50*time.Millisecond)
+		start := time.Now()
+		snapshot, err = tracker.getState(100 * time.Millisecond)
+
+		require.NoError(t, err)
+		assert.NotNil(t, snapshot)
+		assert.Equal(t, 50*time.Millisecond, time.Since(start))
+	})
 }
 
 func TestRegisterAndGetState(t *testing.T) {
