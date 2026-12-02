@@ -13,6 +13,10 @@ import (
 	"github.com/aerospike/backup-go"
 )
 
+// maxOpeningConnections bounds how many connections a client sets up at the same time. A command
+// that finds the pool empty starts one more on every retry, which floods a node with handshakes.
+const maxOpeningConnections = 16
+
 // ClientFactory opens Aerospike connections and wraps them into backup-go clients.
 // Reuse of those clients is handled by [ClientManager].
 type ClientFactory interface {
@@ -93,6 +97,7 @@ func (f *clientFactory) clientPolicy(ctx context.Context, c *model.AerospikeClus
 
 	policy.ConnectionQueueSize = 256
 	policy.LimitConnectionsToQueueSize = false
+	policy.OpeningConnectionThreshold = maxOpeningConnections
 
 	if len(c.PreferRacks) > 0 {
 		policy.RackAware = true

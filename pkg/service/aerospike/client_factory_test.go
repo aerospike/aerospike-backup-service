@@ -227,6 +227,7 @@ func TestClientPolicyWiresCredentialsAndConnectionSettings(t *testing.T) {
 	assert.True(t, policy.UseServicesAlternate)
 	assert.True(t, policy.RackAware)
 	assert.Equal(t, []int{2, 1}, policy.RackIds)
+	assert.Equal(t, maxOpeningConnections, policy.OpeningConnectionThreshold)
 }
 
 // staticPasswordResolver is a trivial secrets.PasswordResolver stand-in for tests
