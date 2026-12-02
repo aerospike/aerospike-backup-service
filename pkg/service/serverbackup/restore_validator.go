@@ -14,8 +14,8 @@ type RestoreValidator interface {
 	ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error
 }
 
-// restoreValidator refuses a restore that the server would refuse only after it has cleared the
-// destination namespace.
+// restoreValidator refuses a strict restore that would clear the destination namespace without
+// restoring all of it.
 type restoreValidator struct{}
 
 var _ RestoreValidator = restoreValidator{}
@@ -26,11 +26,33 @@ func NewRestoreValidator() RestoreValidator {
 }
 
 func (restoreValidator) ValidatePath(request *model.RestoreRequest, backups []model.BackupDetails) error {
-	return checkStrictSources(request.Policy.Mode, backups)
+	if err := checkStrictSources(request.Policy.Mode, backups); err != nil {
+		return err
+	}
+
+	return checkNotIncremental(request.Policy.Mode, backups)
 }
 
 func (restoreValidator) ValidateTimestamp(request *model.RestoreTimestampRequest, backups []model.BackupDetails) error {
 	return checkStrictSources(request.Policy.Mode, backups)
+}
+
+// checkNotIncremental refuses a strict restore of an incremental backup on its own, which the
+// server runs: it clears the namespace and loads only the backup's changes.
+func checkNotIncremental(mode model.RestoreMode, backups []model.BackupDetails) error {
+	if mode != model.RestoreModeStrict {
+		return nil
+	}
+
+	for _, b := range backups {
+		if b.BackupType() == model.BackupTypeIncremental {
+			return fmt.Errorf("backup %s is incremental, and mode %q would clear the namespace and load its "+
+				"changes only; restore by timestamp, or restore it in mode %q",
+				b.Key, model.RestoreModeStrict, model.RestoreModeFuzzy)
+		}
+	}
+
+	return nil
 }
 
 // checkStrictSources refuses a strict restore of a backup that is not strict, which the server
