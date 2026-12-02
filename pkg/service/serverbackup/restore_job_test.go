@@ -146,6 +146,31 @@ func TestStartRestore_SkipsIndexesAndUDFs(t *testing.T) {
 	startAndWait(t, infoClient, policy, chainBackup(fullID))
 }
 
+// TestStartRestore_FuzzyOptions checks that the server gets the write options a fuzzy restore sets,
+// and none it leaves unset.
+func TestStartRestore_FuzzyOptions(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, request *infomodels.RequestRestore) (string, error) {
+			assert.Equal(t, 500, request.MaxInflight)
+			assert.Equal(t, new(true), request.IgnoreRecordError)
+			assert.Equal(t, new(false), request.ApplyMetadataLast)
+
+			return restoreJobID, nil
+		})
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(completeStatus, nil)
+
+	policy := fuzzyPolicy
+	policy.MaxInflight = new(500)
+	policy.IgnoreRecordError = new(true)
+	policy.ApplyMetadataLast = new(false)
+
+	startAndWait(t, infoClient, policy, chainBackup(fullID))
+}
+
 // TestStartRestore_Retry checks that the server gets the retry settings that the policy of a fuzzy
 // restore sets, and no others.
 func TestStartRestore_Retry(t *testing.T) {
@@ -365,7 +390,9 @@ func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 	require.NoError(t, job.Wait(t.Context()))
 
 	assert.Equal(t,
-		model.RestoreCounters{ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 1, FresherRecords: 2},
+		model.RestoreCounters{
+			ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 1, FresherRecords: 2, IgnoredRecords: 1,
+		},
 		job.Status().Counters)
 }
 

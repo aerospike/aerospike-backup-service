@@ -61,6 +61,13 @@ type RestorePolicy struct {
 	CompressionPolicy *CompressionPolicy
 	// Configuration of retries for each restore write operation.
 	RetryPolicy *RetryPolicy
+	// MaxInflight is the maximum number of outstanding writes per node of a fuzzy server restore.
+	MaxInflight *int
+	// IgnoreRecordError lets a fuzzy server restore go on when a record fails to write.
+	IgnoreRecordError *bool
+	// ApplyMetadataLast makes a fuzzy server restore create the secondary indexes and UDFs after
+	// the records.
+	ApplyMetadataLast *bool
 	// Amount of extra time-to-live to add to records that have expirable void-times.
 	// Must be set in seconds.
 	ExtraTTL *int64

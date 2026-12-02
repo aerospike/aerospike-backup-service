@@ -77,7 +77,12 @@ func validateBackupKey(key string, config *model.Config) error {
 // equivalent for, and sets no option that its mode does not support.
 func validateRestorePolicy(policy *model.RestorePolicy, config *model.Config) error {
 	if !config.IsServerBackupMode() {
-		return rejectOptions("restore policy", onlyInServerMode, option{"mode", policy.Mode != ""})
+		return rejectOptions("restore policy", onlyInServerMode,
+			option{"mode", policy.Mode != ""},
+			option{"max-inflight", policy.MaxInflight != nil},
+			option{"ignore-record-error", policy.IgnoreRecordError != nil},
+			option{"apply-metadata-last", policy.ApplyMetadataLast != nil},
+		)
 	}
 
 	if policy.Mode == "" {
@@ -106,7 +111,12 @@ func validateRestorePolicy(policy *model.RestorePolicy, config *model.Config) er
 		return err
 	}
 
-	// The server retries the writes of a fuzzy restore. A strict restore writes no record through
-	// the write path, so it has nothing to retry.
-	return rejectOptions("restore policy", unsupportedInStrictMode, option{"retry-policy", policy.RetryPolicy != nil})
+	// The server retries, throttles and tolerates the failed writes of a fuzzy restore. A strict
+	// restore writes no record through the write path, so these options have no effect on it.
+	return rejectOptions("restore policy", unsupportedInStrictMode,
+		option{"retry-policy", policy.RetryPolicy != nil},
+		option{"max-inflight", policy.MaxInflight != nil},
+		option{"ignore-record-error", policy.IgnoreRecordError != nil},
+		option{"apply-metadata-last", policy.ApplyMetadataLast != nil},
+	)
 }
