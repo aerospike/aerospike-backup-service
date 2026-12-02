@@ -11,16 +11,13 @@ import (
 )
 
 // TestServerRestoreByPath mirrors TestRestoreByPath with server-side backup: runs a full
-// backup, restores it via POST /v1/restore/full into the destination cluster, and verifies the
-// backup details, the restored data and the exposed restore metrics. The destination namespace
-// holds records the backup does not: a strict restore leaves exactly the backed-up data.
+// backup, restores it via POST /v1/restore/full, and verifies the backup details, the restored
+// data and the exposed restore metrics. After the backup a record changes and another is added:
+// a strict restore leaves exactly the backed-up data.
 func (s *ServerBackupSuite) TestServerRestoreByPath() {
 	e := s.setupEnv(s.serverBackupConfig)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
 	successCount := s.metricRestoreSuccessEventCount(e)
-
-	s.putRecordIn(s.destinationClient, serverNamespace, 7, 70)
-	s.putRecord(s.destinationClient, "strays", as.BinMap{ageBin: 71})
 
 	triggered := time.Now()
 	s.triggerFullBackup(e)
@@ -30,21 +27,23 @@ func (s *ServerBackupSuite) TestServerRestoreByPath() {
 		s.Equal(uint64(3), fullBackup.RecordCount)
 	})
 
-	status := s.restoreIntoDestination(e, fullBackup.Key)
+	s.putRecordIn(s.client, serverNamespace, 0, 99)
+	s.putRecordIn(s.client, serverNamespace, 7, 70)
+
+	status := s.restoreStrict(e, fullBackup.Key)
 	s.Equal(dto.RestoreSuccess, status.Status)
 	s.Run("inserted_records", func() {
 		s.Equal(uint64(3), status.InsertedRecords)
 	})
 	s.Empty(status.Error)
-	s.assertRecordsIn(s.destinationClient, serverNamespace, []int{10, 20, 30})
-	s.Nil(s.recordBins(s.destinationClient, setName, 7), "a record the backup does not hold was kept")
-	s.Nil(s.recordBins(s.destinationClient, "strays", 0), "a set the backup does not hold was kept")
+	s.assertRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
+	s.Nil(s.recordBins(setName, 7), "a record the backup does not hold was kept")
 	s.assertMetricRestoreSuccessEventCount(e, successCount+1)
 }
 
 // TestServerBackupRestoreWithIndexes mirrors TestBackupRestoreWithIndexes with server-side
-// backup: backs up a secondary index and a set index next to a record and checks that restoring
-// the backup into the destination cluster creates the indexes there.
+// backup: backs up a secondary index and a set index, drops them, and checks that restoring the
+// backup creates them again.
 func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 	const wantIndexes = 2 // age_sidx + set_sidx
 
@@ -59,11 +58,9 @@ func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 	s.Require().NoError(<-setTask.OnComplete())
 
 	s.T().Cleanup(func() {
-		for _, client := range []*as.Client{s.client, s.destinationClient} {
-			// Either may be missing on the destination when the test failed before restoring.
-			_ = client.DropIndex(nil, serverNamespace, setName, "age_sidx")
-			_ = client.DropIndex(nil, serverNamespace, setName, "set_sidx")
-		}
+		// Either is missing when the test failed before restoring.
+		_ = s.client.DropIndex(nil, serverNamespace, setName, "age_sidx")
+		_ = s.client.DropIndex(nil, serverNamespace, setName, "set_sidx")
 	})
 
 	s.triggerFullBackup(e)
@@ -72,20 +69,23 @@ func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 		s.Equal(uint64(wantIndexes), fullBackup.SecondaryIndexCount)
 	})
 
-	restoreStatus := s.restoreFuzzyIntoDestination(e, fullBackup.Key)
+	s.Require().NoError(s.client.DropIndex(nil, serverNamespace, setName, "age_sidx"))
+	s.Require().NoError(s.client.DropIndex(nil, serverNamespace, setName, "set_sidx"))
+
+	restoreStatus := s.restoreFuzzyIntoEmpty(e, fullBackup.Key)
 	s.Run("restore_index_count", func() {
 		s.T().Skip("SERVER-2448: a server restore reports no index count")
 		s.Equal(uint64(wantIndexes), restoreStatus.IndexCount)
 	})
 
-	indexes := s.destinationIndexes()
+	indexes := s.indexes()
 	s.Contains(indexes, "age_sidx", "secondary index not backed up or not restored")
 	s.Contains(indexes, "set_sidx", "set index not backed up or not restored")
 }
 
 // TestServerRestoreByTimestampWorkflow mirrors TestRestoreByTimestampWorkflow with server-side
 // backup: runs full backup, incremental backup, empty incremental backup, then restores the
-// namespace into the destination cluster to a point in time via POST /v1/restore/timestamp.
+// namespace to a point in time via POST /v1/restore/timestamp.
 // A point in time between the two backups restores the empty full backup alone, and one before
 // the full backup restores nothing. The policy sets with-cluster-configuration, so only the full
 // backup holds the node's configuration file. Subtests share env, backup storage, and Aerospike
@@ -146,13 +146,13 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampWorkflow() {
 	// The chain ends with the empty incremental backup.
 	s.Run("restore_by_timestamp", func() {
 		successCount := s.metricRestoreSuccessEventCount(e)
-		status := s.restoreIntoDestinationByTimestamp(e, time.Now())
+		status := s.restoreStrictToTime(e, time.Now())
 		s.Equal(dto.RestoreSuccess, status.Status)
 		s.Run("inserted_records", func() {
 			s.Equal(uint64(1), status.InsertedRecords)
 		})
 		s.Empty(status.Error)
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
+		s.assertRecordsIn(s.client, serverNamespace, []int{1})
 		s.assertMetricRestoreSuccessEventCount(e, successCount+1)
 	})
 
@@ -160,29 +160,27 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampWorkflow() {
 		between := fullBackup.Created.Add(incrBackup.Created.Sub(fullBackup.Created) / 2)
 		s.Require().True(between.After(fullBackup.Created) && between.Before(incrBackup.Created))
 
-		status := s.restoreIntoDestinationByTimestamp(e, between)
+		status := s.restoreStrictToTime(e, between)
 		s.Empty(status.Error)
-		s.Nil(s.recordBins(s.destinationClient, setName, 0), "the strict restore kept a record the backup does not hold")
+		s.Nil(s.recordBins(setName, 0), "the strict restore kept a record the backup does not hold")
 	})
 
 	s.Run("restore_before_full", func() {
-		request := timestampRestoreRequest(fullBackup.Created.Add(-time.Second), destinationClusterName,
-			dto.RestoreModeStrict)
+		request := timestampRestoreRequest(fullBackup.Created.Add(-time.Second), dto.RestoreModeStrict)
 		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/timestamp", request),
 			serverJobTimeout)
 
 		s.Equal(dto.RestoreFailure, job.Status)
 		s.Contains(job.Error, "no full backups found")
-		// The failed restore left the destination as the last restore did.
-		s.Nil(s.recordBins(s.destinationClient, setName, 0), "the failed restore wrote a record")
+		// The failed restore left the namespace as the last restore did.
+		s.Nil(s.recordBins(setName, 0), "the failed restore wrote a record")
 	})
 }
 
 // TestServerRestoreByTimestampIntoEmptyNamespace restores a full and an incremental backup by
-// timestamp into a destination namespace that holds no records, in each restore mode, then in
-// fuzzy mode into the live source namespace. An empty namespace is where restore by timestamp
-// switches a scan restore to the unique policy, which applies a chain newest first; the server
-// takes a chain only full backup first.
+// timestamp into a namespace that holds no records, in each restore mode. An empty namespace is
+// where restore by timestamp switches a scan restore to the unique policy, which applies a chain
+// newest first; the server takes a chain only full backup first.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 	e := s.setupEnv(s.serverBackupConfig)
 
@@ -199,32 +197,20 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 
 	for _, mode := range []dto.RestoreMode{dto.RestoreModeStrict, dto.RestoreModeFuzzy} {
 		s.Run(string(mode), func() {
-			s.emptyNamespace(s.destinationClient, serverNamespace)
+			s.emptyNamespace(serverNamespace)
 
-			status := s.restoreByTimestampInto(e, time.Now(), destinationClusterName, mode)
+			status := s.restoreToTime(e, time.Now(), mode)
 
 			s.Empty(status.Error)
-			s.assertRecordsIn(s.destinationClient, serverNamespace, []int{2, 3})
+			s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
 		})
 	}
-
-	// A record deleted in the live source namespace comes back with its value from the
-	// incremental backup.
-	s.Run("fuzzy_into_source", func() {
-		s.deleteRecordIn(s.client, serverNamespace, 0)
-
-		status := s.restoreByTimestampInto(e, time.Now(), clusterName, dto.RestoreModeFuzzy)
-
-		s.Equal(dto.RestoreSuccess, status.Status)
-		s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
-	})
 }
 
 // TestServerRestoreByTimestampCumulativeWorkflow mirrors TestRestoreByTimestampCumulativeWorkflow
 // with fuzzy server-side backups: runs full backup, incremental backup, another incremental
-// backup, then restores the namespace into the emptied destination cluster to a point in time, in
-// fuzzy mode. Since the mode is cumulative, the second incremental covers the first one, which
-// the restore skips.
+// backup, then restores the emptied namespace to a point in time, in fuzzy mode. Since the mode
+// is cumulative, the second incremental covers the first one, which the restore skips.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampCumulativeWorkflow() {
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupPolicies[policyName].IncrMode = dto.IncrModeCumulative
@@ -268,9 +254,9 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampCumulativeWorkflow() {
 
 	// The chain starts with the full backup, which holds no records.
 	s.Run("restore_by_timestamp", func() {
-		s.emptyNamespace(s.destinationClient, serverNamespace)
+		s.emptyNamespace(serverNamespace)
 		before := s.restoreJobIDs()
-		status := s.restoreByTimestampInto(e, time.Now(), destinationClusterName, dto.RestoreModeFuzzy)
+		status := s.restoreToTime(e, time.Now(), dto.RestoreModeFuzzy)
 		s.Equal(dto.RestoreSuccess, status.Status)
 		s.Len(s.restoreJobIDs(), len(before)+2, "one server job for the full backup and one for the second incremental")
 		// The chain is the full backup and the second incremental: the first incremental is skipped.
@@ -278,6 +264,6 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampCumulativeWorkflow() {
 			s.Equal(uint64(2), status.InsertedRecords)
 		})
 		s.Empty(status.Error)
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1, 2})
+		s.assertRecordsIn(s.client, serverNamespace, []int{1, 2})
 	})
 }

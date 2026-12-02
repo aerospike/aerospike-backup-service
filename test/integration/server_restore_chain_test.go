@@ -36,7 +36,7 @@ func (s *ServerBackupSuite) TestServerRestoreFuzzyChainByTimestamp() {
 		s.putRecordIn(s.client, serverNamespace, updatedKey, updatedAge+i)
 		s.putRecordIn(s.client, serverNamespace, deletedKey+i, newAge+i)
 		if i == 2 {
-			s.deleteDurably(s.client, deletedKey)
+			s.deleteDurably(deletedKey)
 		}
 
 		backup := s.backUp(e, model.BackupTypeIncremental)
@@ -46,10 +46,10 @@ func (s *ServerBackupSuite) TestServerRestoreFuzzyChainByTimestamp() {
 
 	for _, last := range []int{2, incrementals} {
 		s.Run(fmt.Sprintf("to_incremental_%d", last), func() {
-			s.emptyNamespace(s.destinationClient, serverNamespace)
+			s.emptyNamespace(serverNamespace)
 			before := s.restoreJobIDs()
 
-			status := s.restoreByTimestampInto(e, chain[last].Created, destinationClusterName, dto.RestoreModeFuzzy)
+			status := s.restoreToTime(e, chain[last].Created, dto.RestoreModeFuzzy)
 
 			s.Equal(dto.RestoreSuccess, status.Status)
 			s.Len(s.restoreJobIDs(), len(before)+last+1, "one server job for each backup")
@@ -58,7 +58,7 @@ func (s *ServerBackupSuite) TestServerRestoreFuzzyChainByTimestamp() {
 			for i := 1; i <= last; i++ {
 				want[deletedKey+i] = newAge + i
 			}
-			s.Equal(want, s.recordAges(s.destinationClient, incrementals+2))
+			s.Equal(want, s.recordAges(incrementals+2))
 		})
 	}
 }
@@ -81,7 +81,7 @@ func (s *ServerBackupSuite) TestServerRestoreMixedChainByTimestamp() {
 
 	s.putRecordIn(s.client, serverNamespace, 0, 11)
 	s.putRecordIn(s.client, serverNamespace, 3, 21)
-	s.deleteDurably(s.client, 1)
+	s.deleteDurably(1)
 	strict := s.backUp(e, model.BackupTypeIncremental)
 
 	s.setBackupConsistency(e, dto.BackupConsistencyFuzzy)
@@ -92,7 +92,7 @@ func (s *ServerBackupSuite) TestServerRestoreMixedChainByTimestamp() {
 	s.setBackupConsistency(e, dto.BackupConsistencyStrict)
 	s.putRecordIn(s.client, serverNamespace, 0, 13)
 	s.putRecordIn(s.client, serverNamespace, 5, 23)
-	s.deleteDurably(s.client, 2)
+	s.deleteDurably(2)
 	last := s.backUp(e, model.BackupTypeIncremental)
 
 	s.Require().Equal([]string{"strict", "strict", "fuzzy", "strict"},
@@ -110,14 +110,14 @@ func (s *ServerBackupSuite) TestServerRestoreMixedChainByTimestamp() {
 
 	for _, tt := range tests {
 		s.Run(tt.name, func() {
-			s.emptyNamespace(s.destinationClient, serverNamespace)
+			s.emptyNamespace(serverNamespace)
 			before := s.restoreJobIDs()
 
-			status := s.restoreByTimestampInto(e, tt.to.Created, destinationClusterName, dto.RestoreModeFuzzy)
+			status := s.restoreToTime(e, tt.to.Created, dto.RestoreModeFuzzy)
 
 			s.Equal(dto.RestoreSuccess, status.Status)
 			s.Len(s.restoreJobIDs(), len(before)+tt.wantJobs)
-			s.Equal(tt.want, s.recordAges(s.destinationClient, keys))
+			s.Equal(tt.want, s.recordAges(keys))
 		})
 	}
 }

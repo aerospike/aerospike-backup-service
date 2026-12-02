@@ -9,7 +9,7 @@ import (
 
 // TestServerFuzzyBackup runs a full backup with the policy's consistency set to fuzzy, so the
 // server runs it with backup-policy fuzzy. A fuzzy backup restores only in fuzzy mode: ABS refuses
-// a strict restore of it, and the refused restore leaves the destination namespace as it was.
+// a strict restore of it, and the refused restore leaves the namespace as it was.
 func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 	const (
 		fullAge  = 10
@@ -31,17 +31,16 @@ func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 	s.Equal("fuzzy", fullBackup.Consistency, "the listing shows the achieved consistency")
 
 	s.Run("fuzzy_by_path", func() {
-		status := s.restoreByPathInto(e, fullBackup.Key, destinationClusterName,
-			&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeFuzzy}})
+		status := s.restoreFuzzyIntoEmpty(e, fullBackup.Key)
 
 		s.Equal(dto.RestoreSuccess, status.Status)
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{fullAge})
+		s.assertRecordsIn(s.client, serverNamespace, []int{fullAge})
 	})
 
 	s.Run("strict_by_path", func() {
-		s.putRecordIn(s.destinationClient, serverNamespace, strayKey, strayAge)
+		s.putRecordIn(s.client, serverNamespace, strayKey, strayAge)
 		before := s.restoreJobIDs()
-		request := pathRestoreRequest(fullBackup.Key, destinationClusterName,
+		request := pathRestoreRequest(fullBackup.Key,
 			&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
 
 		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), serverJobTimeout)
@@ -49,6 +48,6 @@ func (s *ServerBackupSuite) TestServerFuzzyBackup() {
 		s.Equal(dto.RestoreFailure, job.Status)
 		s.Contains(job.Error, `is fuzzy, and mode "strict" restores strict backups only`)
 		s.Equal(before, s.restoreJobIDs(), "a restore job started")
-		s.NotNil(s.recordBins(s.destinationClient, setName, strayKey), "the refused restore cleared the namespace")
+		s.NotNil(s.recordBins(setName, strayKey), "the refused restore cleared the namespace")
 	})
 }

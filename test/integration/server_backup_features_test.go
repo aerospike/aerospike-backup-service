@@ -20,43 +20,43 @@ import (
 )
 
 // TestServerSetList backs up with a routine set-list of two of three sets and checks that only
-// those sets are restored into the destination cluster.
+// those sets are restored.
 func (s *ServerBackupSuite) TestServerSetList() {
-	s.putRecord(s.client, "setA", as.BinMap{ageBin: 1})
-	s.putRecord(s.client, "setB", as.BinMap{ageBin: 2})
-	s.putRecord(s.client, "setC", as.BinMap{ageBin: 3})
+	s.putRecord("setA", as.BinMap{ageBin: 1})
+	s.putRecord("setB", as.BinMap{ageBin: 2})
+	s.putRecord("setC", as.BinMap{ageBin: 3})
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupRoutines[routineName].SetList = []string{"setA", "setC"}
 	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreFuzzyIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoEmpty(e, backup.Key)
 
-	s.Equal(as.BinMap{ageBin: 1}, s.recordBins(s.destinationClient, "setA", 0), "setA record")
-	s.Equal(as.BinMap{ageBin: 3}, s.recordBins(s.destinationClient, "setC", 0), "setC record")
-	s.Nil(s.recordBins(s.destinationClient, "setB", 0), "setB record backed up")
+	s.Equal(as.BinMap{ageBin: 1}, s.recordBins("setA", 0), "setA record")
+	s.Equal(as.BinMap{ageBin: 3}, s.recordBins("setC", 0), "setC record")
+	s.Nil(s.recordBins("setB", 0), "setB record backed up")
 }
 
 // TestServerBinList backs up with a routine bin-list of two of three bins and checks that only
-// those bins are restored into the destination cluster.
+// those bins are restored.
 func (s *ServerBackupSuite) TestServerBinList() {
-	s.putRecord(s.client, setName, as.BinMap{ageBin: 1, "name": "one", "city": "Haifa"})
+	s.putRecord(setName, as.BinMap{ageBin: 1, "name": "one", "city": "Haifa"})
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupRoutines[routineName].BinList = []string{ageBin, "city"}
 	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreFuzzyIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoEmpty(e, backup.Key)
 
-	bins := s.recordBins(s.destinationClient, setName, 0)
+	bins := s.recordBins(setName, 0)
 	s.Require().NotNil(bins, "record not restored")
 	s.Equal(as.BinMap{ageBin: 1, "city": "Haifa"}, bins, "bins outside bin-list backed up, or listed bins lost")
 }
 
 // TestServerFilterExpression backs up with a routine filter-exp of age > 25 and checks that only
-// the matching records are restored into the destination cluster.
+// the matching records are restored.
 func (s *ServerBackupSuite) TestServerFilterExpression() {
 	ages := []int{10, 20, 30, 40}
 
@@ -70,10 +70,10 @@ func (s *ServerBackupSuite) TestServerFilterExpression() {
 	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreFuzzyIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoEmpty(e, backup.Key)
 
 	for key, age := range ages {
-		bins := s.recordBins(s.destinationClient, setName, key)
+		bins := s.recordBins(setName, key)
 		if age > 25 {
 			s.NotNil(bins, "matching record %d not restored", key)
 			continue
@@ -83,27 +83,25 @@ func (s *ServerBackupSuite) TestServerFilterExpression() {
 	}
 }
 
-// TestServerNoIndexes backs up with the policy's no-indexes set and checks that restoring the
-// backup creates no index on the destination cluster.
+// TestServerNoIndexes backs up an index with the policy's no-indexes set, drops the index, and
+// checks that restoring the backup does not create it again.
 func (s *ServerBackupSuite) TestServerNoIndexes() {
 	task, err := s.client.CreateIndex(nil, serverNamespace, setName, "age_sidx", ageBin, as.NUMERIC)
 	s.Require().NoError(err)
 	s.Require().NoError(<-task.OnComplete())
-	s.T().Cleanup(func() {
-		for _, client := range []*as.Client{s.client, s.destinationClient} {
-			// Missing on the destination when the backup left the index out.
-			_ = client.DropIndex(nil, serverNamespace, setName, "age_sidx")
-		}
-	})
+	// Already dropped unless the test failed before the restore.
+	s.T().Cleanup(func() { _ = s.client.DropIndex(nil, serverNamespace, setName, "age_sidx") })
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupPolicies[policyName].NoIndexes = new(true)
 	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreFuzzyIntoDestination(e, backup.Key)
 
-	s.NotContains(s.destinationIndexes(), "age_sidx", "index backed up despite no-indexes")
+	s.Require().NoError(s.client.DropIndex(nil, serverNamespace, setName, "age_sidx"))
+	s.restoreFuzzyIntoEmpty(e, backup.Key)
+
+	s.NotContains(s.indexes(), "age_sidx", "index backed up despite no-indexes")
 }
 
 // TestServerBackupLimits backs up with the policy's records-per-second, parallel and
@@ -132,8 +130,8 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 // option, and checks its effect: tps and parallel become the server job's restore-rps and number
 // of worker threads, extra-ttl moves a restored record's expiry out by that much, and set-list
 // restores only the sets it names: two of the backup's three. Each strict restore clears the
-// destination namespace first. Last, it restores into a truncated namespace, which the server
-// refuses until the truncate is undone with the command the error names.
+// namespace first. Last, it restores into a truncated namespace, which the server refuses until
+// the truncate is undone with the command the error names.
 func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	const (
 		ttl      = time.Hour
@@ -143,8 +141,8 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	key, err := as.NewKey(serverNamespace, setName, 0)
 	s.Require().NoError(err)
 	s.Require().NoError(s.client.Put(as.NewWritePolicy(0, uint32(ttl.Seconds())), key, as.BinMap{ageBin: 1}))
-	s.putRecord(s.client, "setA", as.BinMap{ageBin: 2})
-	s.putRecord(s.client, "setB", as.BinMap{ageBin: 3})
+	s.putRecord("setA", as.BinMap{ageBin: 2})
+	s.putRecord("setB", as.BinMap{ageBin: 3})
 
 	e := s.setupEnv(s.serverBackupConfig)
 	s.triggerFullBackup(e)
@@ -152,26 +150,26 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 
 	s.Run("tps", func() {
 		before := s.restoreJobIDs()
-		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Tps: new(50)})
+		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Tps: new(50)})
 
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
+		s.assertRecordsIn(s.client, serverNamespace, []int{1})
 		s.Equal("50", s.newRestoreJobFields(before)["restore-rps"])
 	})
 
 	s.Run("parallel", func() {
 		before := s.restoreJobIDs()
-		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Parallel: new(3)})
+		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{Parallel: new(3)})
 
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
+		s.assertRecordsIn(s.client, serverNamespace, []int{1})
 		s.Equal("3", s.newRestoreJobFields(before)["restore-worker-threads"])
 	})
 
 	s.Run("extra_ttl", func() {
-		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{ExtraTTL: new(int64(extraTTL.Seconds()))})
+		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{ExtraTTL: new(int64(extraTTL.Seconds()))})
 
 		// The extra TTL adds to what remained of the record's own TTL; time passed since it was
 		// written, so it expires a little earlier than both together.
-		record, err := s.destinationClient.GetHeader(nil, key)
+		record, err := s.client.GetHeader(nil, key)
 		s.Require().NoError(err)
 		expiry := time.Duration(record.Expiration) * time.Second
 		s.LessOrEqual(expiry, ttl+extraTTL, "restored record expires in %s", expiry)
@@ -180,34 +178,34 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	})
 
 	s.Run("set_list", func() {
-		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{SetList: []string{"setA", setName}})
+		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{SetList: []string{"setA", setName}})
 
-		s.NotNil(s.recordBins(s.destinationClient, "setA", 0), "setA record not restored")
-		s.NotNil(s.recordBins(s.destinationClient, setName, 0), setName+" record not restored")
-		s.Nil(s.recordBins(s.destinationClient, "setB", 0), "setB record restored")
+		s.NotNil(s.recordBins("setA", 0), "setA record not restored")
+		s.NotNil(s.recordBins(setName, 0), setName+" record not restored")
+		s.Nil(s.recordBins("setB", 0), "setB record restored")
 	})
 
 	s.Run("truncated_namespace", func() {
 		undo := "truncate-namespace-undo:namespace=" + serverNamespace
-		s.Require().NoError(s.destinationClient.Truncate(nil, serverNamespace, "", nil))
+		s.Require().NoError(s.client.Truncate(nil, serverNamespace, "", nil))
 		// Later tests restore into the namespace too.
-		s.T().Cleanup(func() { s.info(s.destinationClient, undo) })
+		s.T().Cleanup(func() { s.info(undo) })
 
-		request := pathRestoreRequest(backup.Key, destinationClusterName,
+		request := pathRestoreRequest(backup.Key,
 			&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
 		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), serverJobTimeout)
 		s.Equal(dto.RestoreFailure, job.Status)
 		s.Contains(job.Error, "'"+undo+"'")
 
-		s.Equal("ok", s.info(s.destinationClient, undo))
-		s.restoreIntoDestinationWithPolicy(e, backup.Key, dto.BaseRestorePolicy{})
-		s.assertRecordsIn(s.destinationClient, serverNamespace, []int{1})
+		s.Equal("ok", s.info(undo))
+		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{})
+		s.assertRecordsIn(s.client, serverNamespace, []int{1})
 	})
 }
 
 // TestServerRestoreCancel cancels a strict restore through POST /v1/restore/cancel while the
-// server hydrates the destination namespace, and checks that ABS aborts the job and opens the
-// namespace to clients again. The restore is throttled to keep it running until the cancel.
+// server hydrates the namespace, and checks that ABS aborts the job and opens the namespace to
+// clients again. The restore is throttled to keep it running until the cancel.
 func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	const records = 50
 
@@ -222,16 +220,16 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
 
 	// Later tests restore into the namespace: open it, whatever this test leaves behind.
-	s.T().Cleanup(func() { s.info(s.destinationClient, "restore-open:namespace="+serverNamespace) })
+	s.T().Cleanup(func() { s.info("restore-open:namespace=" + serverNamespace) })
 
 	before := s.restoreJobIDs()
-	request := pathRestoreRequest(backup.Key, destinationClusterName, &dto.RestorePolicy{
+	request := pathRestoreRequest(backup.Key, &dto.RestorePolicy{
 		BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict, Tps: new(5)},
 	})
 	jobID := s.startRestore(e, e.baseURL+"/v1/restore/full", request)
 
 	ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
-		for id, fields := range statusRows(s.info(s.destinationClient, "restore-status")) {
+		for id, fields := range statusRows(s.info("restore-status")) {
 			if !before[id] && fields["ns_state"] == "RESTORING" {
 				return true
 			}
@@ -240,7 +238,7 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 		return false
 	})
 	s.Require().True(ok, "the server never started restoring: restore-status %s",
-		s.info(s.destinationClient, "restore-status"))
+		s.info("restore-status"))
 
 	status, body := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/restore/cancel/%d", e.baseURL, jobID), nil)
 	s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)
@@ -251,12 +249,12 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 
 	key, err := as.NewKey(serverNamespace, setName, records)
 	s.Require().NoError(err)
-	s.NoError(s.destinationClient.Put(nil, key, as.BinMap{ageBin: 0}), "the namespace is not open to clients")
+	s.NoError(s.client.Put(nil, key, as.BinMap{ageBin: 0}), "the namespace is not open to clients")
 }
 
 // TestServerMultipleNamespaces backs up a routine of two namespaces, a full and an incremental
-// server backup each, and restores both chains into the destination cluster by timestamp. Restore
-// by timestamp runs the namespaces at the same time, so the two cold restores overlap. The
+// server backup each, empties both namespaces and restores both chains by timestamp. Restore by
+// timestamp runs the namespaces at the same time, so the two cold restores overlap. The
 // namespaces hold different numbers of records, and the routine state reports the server job of
 // each namespace, matched to the backup it wrote.
 func (s *ServerBackupSuite) TestServerMultipleNamespaces() {
@@ -288,9 +286,12 @@ func (s *ServerBackupSuite) TestServerMultipleNamespaces() {
 		map[string]uint64{serverNamespace: 1, otherNamespace: 1})
 	s.Equal(fullJobs, state.LastFullJobs, "an incremental backup replaced the full backup's jobs")
 
-	s.restoreIntoDestinationByTimestamp(e, time.Now())
-	s.assertRecordsIn(s.destinationClient, serverNamespace, []int{3})
-	s.assertRecordsIn(s.destinationClient, otherNamespace, []int{4, 5})
+	for _, namespace := range namespaces {
+		s.emptyNamespace(namespace)
+	}
+	s.restoreStrictToTime(e, time.Now())
+	s.assertRecordsIn(s.client, serverNamespace, []int{3})
+	s.assertRecordsIn(s.client, otherNamespace, []int{4, 5})
 }
 
 // TestServerRetention keeps one full backup. After a new full backup, the expired backups are gone
@@ -417,9 +418,9 @@ func (s *ServerBackupSuite) TestServerBackupCancel() {
 	s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)
 
 	ok = s.eventually(serverJobTimeout, pollInterval, func() bool {
-		return strings.Contains(s.info(s.client, "backup-status"), "state=ABORTED")
+		return strings.Contains(s.info("backup-status"), "state=ABORTED")
 	})
-	s.True(ok, "server job not aborted: backup-status %s", s.info(s.client, "backup-status"))
+	s.True(ok, "server job not aborted: backup-status %s", s.info("backup-status"))
 
 	var jobs []dto.ServerBackupJob
 	ok = s.eventually(serverJobTimeout, pollInterval, func() bool {
