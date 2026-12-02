@@ -131,13 +131,10 @@ func (p *BaseRestorePolicy) validateWriteLimits() error {
 	if p.Tps != nil && *p.Tps <= 0 {
 		return errValidationNonPositive("tps", *p.Tps)
 	}
-	if p.MaxInflight == nil {
-		return nil
-	}
-	if *p.MaxInflight <= 0 {
+	if p.MaxInflight != nil && *p.MaxInflight <= 0 {
 		return errValidationNonPositive("max-inflight", *p.MaxInflight)
 	}
-	if *p.MaxInflight > maxInflightLimit {
+	if p.MaxInflight != nil && *p.MaxInflight > maxInflightLimit {
 		return errValidationExceed("max-inflight", *p.MaxInflight, maxInflightLimit)
 	}
 
