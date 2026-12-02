@@ -3144,7 +3144,8 @@ const docTemplate = `{
                 "apply-metadata-last": {
                     "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "boolean",
-                    "x-backup-mode": "server"
+                    "x-backup-mode": "server",
+                    "x-nullable": true
                 },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
@@ -3206,7 +3207,8 @@ const docTemplate = `{
                 "ignore-record-error": {
                     "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "boolean",
-                    "x-backup-mode": "server"
+                    "x-backup-mode": "server",
+                    "x-nullable": true
                 },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
@@ -3219,6 +3221,7 @@ const docTemplate = `{
                     "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "integer",
                     "x-backup-mode": "server",
+                    "x-nullable": true,
                     "example": 1000
                 },
                 "mode": {
@@ -4266,7 +4269,8 @@ const docTemplate = `{
                 "apply-metadata-last": {
                     "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "boolean",
-                    "x-backup-mode": "server"
+                    "x-backup-mode": "server",
+                    "x-nullable": true
                 },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
@@ -4319,7 +4323,8 @@ const docTemplate = `{
                 "ignore-record-error": {
                     "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "boolean",
-                    "x-backup-mode": "server"
+                    "x-backup-mode": "server",
+                    "x-nullable": true
                 },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
@@ -4332,6 +4337,7 @@ const docTemplate = `{
                     "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "integer",
                     "x-backup-mode": "server",
+                    "x-nullable": true,
                     "example": 1000
                 },
                 "mode": {

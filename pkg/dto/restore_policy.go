@@ -88,14 +88,14 @@ type BaseRestorePolicy struct {
 	// The maximum number of outstanding writes on each node, from 1 to 100000.
 	// If nil, the server default applies.
 	// Only for a server-side restore in fuzzy mode.
-	MaxInflight *int `yaml:"max-inflight,omitempty" json:"max-inflight,omitempty" example:"1000" extensions:"x-backup-mode=server"`
+	MaxInflight *int `yaml:"max-inflight,omitempty" json:"max-inflight,omitempty" example:"1000" extensions:"x-nullable,x-backup-mode=server"`
 	// Continue the restore when a record fails to write. The failed records are counted
 	// as `ignored-records`.
 	// Only for a server-side restore in fuzzy mode.
-	IgnoreRecordError *bool `yaml:"ignore-record-error,omitempty" json:"ignore-record-error,omitempty" extensions:"x-backup-mode=server"`
+	IgnoreRecordError *bool `yaml:"ignore-record-error,omitempty" json:"ignore-record-error,omitempty" extensions:"x-nullable,x-backup-mode=server"`
 	// Create the secondary indexes and UDF modules after the records instead of before.
 	// Only for a server-side restore in fuzzy mode.
-	ApplyMetadataLast *bool `yaml:"apply-metadata-last,omitempty" json:"apply-metadata-last,omitempty" extensions:"x-backup-mode=server"`
+	ApplyMetadataLast *bool `yaml:"apply-metadata-last,omitempty" json:"apply-metadata-last,omitempty" extensions:"x-nullable,x-backup-mode=server"`
 	// Amount of extra time-to-live to add to records that have expirable void-times.
 	// Must be set in seconds.
 	ExtraTTL *int64 `yaml:"extra-ttl" json:"extra-ttl,omitempty" example:"86400" default:"0"`

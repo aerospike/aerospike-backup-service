@@ -3458,7 +3458,8 @@
                     "apply-metadata-last": {
                         "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "boolean",
-                        "x-backup-mode": "server"
+                        "x-backup-mode": "server",
+                        "nullable": true
                     },
                     "bandwidth": {
                         "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
@@ -3520,7 +3521,8 @@
                     "ignore-record-error": {
                         "description": "Continue the restore when a record fails to write. The failed records are counted\nas `ignored-records`.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "boolean",
-                        "x-backup-mode": "server"
+                        "x-backup-mode": "server",
+                        "nullable": true
                     },
                     "max-async-batches": {
                         "description": "The max number of outstanding async record batch write calls at a time.",
@@ -3533,7 +3535,8 @@
                         "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "integer",
                         "x-backup-mode": "server",
-                        "example": 1000
+                        "example": 1000,
+                        "nullable": true
                     },
                     "mode": {
                         "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
@@ -4520,7 +4523,8 @@
                     "apply-metadata-last": {
                         "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "boolean",
-                        "x-backup-mode": "server"
+                        "x-backup-mode": "server",
+                        "nullable": true
                     },
                     "bandwidth": {
                         "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
@@ -4573,7 +4577,8 @@
                     "ignore-record-error": {
                         "description": "Continue the restore when a record fails to write. The failed records are counted\nas `ignored-records`.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "boolean",
-                        "x-backup-mode": "server"
+                        "x-backup-mode": "server",
+                        "nullable": true
                     },
                     "max-async-batches": {
                         "description": "The max number of outstanding async record batch write calls at a time.",
@@ -4586,7 +4591,8 @@
                         "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                         "type": "integer",
                         "x-backup-mode": "server",
-                        "example": 1000
+                        "example": 1000,
+                        "nullable": true
                     },
                     "mode": {
                         "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
