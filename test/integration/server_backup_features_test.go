@@ -28,10 +28,10 @@ func (s *ServerBackupSuite) TestServerSetList() {
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupRoutines[routineName].SetList = []string{"setA", "setC"}
-	})
+	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoDestination(e, backup.Key)
 
 	s.Equal(as.BinMap{ageBin: 1}, s.recordBins(s.destinationClient, "setA", 0), "setA record")
 	s.Equal(as.BinMap{ageBin: 3}, s.recordBins(s.destinationClient, "setC", 0), "setC record")
@@ -45,10 +45,10 @@ func (s *ServerBackupSuite) TestServerBinList() {
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupRoutines[routineName].BinList = []string{ageBin, "city"}
-	})
+	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoDestination(e, backup.Key)
 
 	bins := s.recordBins(s.destinationClient, setName, 0)
 	s.Require().NotNil(bins, "record not restored")
@@ -67,10 +67,10 @@ func (s *ServerBackupSuite) TestServerFilterExpression() {
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupRoutines[routineName].FilterExpression = filterExpression
-	})
+	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoDestination(e, backup.Key)
 
 	for key, age := range ages {
 		bins := s.recordBins(s.destinationClient, setName, key)
@@ -98,10 +98,10 @@ func (s *ServerBackupSuite) TestServerNoIndexes() {
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupPolicies[policyName].NoIndexes = new(true)
-	})
+	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.restoreIntoDestination(e, backup.Key)
+	s.restoreFuzzyIntoDestination(e, backup.Key)
 
 	s.NotContains(s.destinationIndexes(), "age_sidx", "index backed up despite no-indexes")
 }
@@ -118,7 +118,7 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 		policy.RecordsPerSecond = new(100)
 		policy.Parallel = new(2)
 		policy.ParallelWrite = new(3)
-	})
+	}, fuzzyBackups)
 	s.triggerFullBackup(e)
 	backup := s.waitForFinishedBackup(e, model.BackupTypeFull)
 
@@ -295,8 +295,7 @@ func (s *ServerBackupSuite) TestServerMultipleNamespaces() {
 
 // TestServerRetention keeps one full backup. After a new full backup, the expired backups are gone
 // from the bucket and the listing, and the other seeded folders stay. The older backups are seeded
-// directly, since retention reads only their metadata and the server takes most of a minute for a
-// backup.
+// directly, since retention reads only their metadata.
 func (s *ServerBackupSuite) TestServerRetention() {
 	storagePath := s.storagePath()
 	oldFull := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -326,7 +325,7 @@ func (s *ServerBackupSuite) TestServerRetention() {
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupPolicies[policyName].RetentionPolicy = &dto.RetentionPolicy{FullBackups: new(1)}
-	})
+	}, fuzzyBackups)
 
 	s.triggerFullBackup(e)
 	newFull := s.waitForFinishedBackup(e, model.BackupTypeFull)

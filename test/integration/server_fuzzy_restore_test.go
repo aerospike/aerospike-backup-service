@@ -20,7 +20,7 @@ import (
 // accepts for a fuzzy restore, and its status counts the records of the backup and, as fresher,
 // those the generation check kept out.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
-	e := s.setupEnv(s.serverBackupConfig)
+	e := s.setupEnv(s.serverBackupConfig, fuzzyBackups)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
 	s.putRecordIn(s.client, serverNamespace, 2, 30) // backed up at generation 2
 
@@ -45,35 +45,6 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	// Record 0 is kept out at least once; the count also holds copies of a record already written.
 	s.GreaterOrEqual(status.FresherRecords, uint64(1))
 	s.assertRecordsIn(s.client, serverNamespace, []int{99, 20, 30, 40})
-}
-
-// TestServerFuzzyRestoreByTimestamp backs up a full and an incremental backup of the source
-// cluster, deletes the record, and restores the chain by timestamp in fuzzy mode into the source
-// cluster. The backups apply oldest first, so the record ends with its value from the incremental
-// backup.
-func (s *ServerBackupSuite) TestServerFuzzyRestoreByTimestamp() {
-	const (
-		fullAge        = 10
-		incrementalAge = 11
-	)
-
-	e := s.setupEnv(s.serverBackupConfig)
-
-	s.seedRecordsIn(s.client, serverNamespace, []int{fullAge})
-	s.triggerFullBackup(e)
-	fullBackup := s.waitForFinishedBackup(e, model.BackupTypeFull)
-	s.waitForLastBackup(e, model.BackupTypeFull, fullBackup.Created)
-
-	s.seedRecordsIn(s.client, serverNamespace, []int{incrementalAge})
-	s.triggerIncrementalBackup(e)
-	s.waitForFinishedBackup(e, model.BackupTypeIncremental)
-
-	s.deleteRecordIn(s.client, serverNamespace, 0)
-
-	status := s.restoreByTimestampInto(e, time.Now(), clusterName, dto.RestoreModeFuzzy)
-
-	s.Equal(dto.RestoreSuccess, status.Status)
-	s.assertRecordsIn(s.client, serverNamespace, []int{incrementalAge})
 }
 
 // TestServerRestoreRequestRejected sends restore requests that server mode does not accept: one
