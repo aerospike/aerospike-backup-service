@@ -17,12 +17,15 @@ go test -tags=integration -count=1 -v ./test/integration/ -run 'TestStorage/Test
 ```
 
 To split the run over processes started at the same time, set the number of shards. Each
-process starts its own containers and runs every n-th test; its output goes to
+process starts its own containers and runs its share of the tests; its output goes to
 `build/target/integration/shard-<i>.log`:
 
 ```bash
 make test-integration INTEGRATION_SHARDS=6
 ```
+
+The longest tests are listed in `slowTests` ([`shard.go`](shard.go)), which spreads them over
+the shards. Add a test that takes tens of seconds there.
 
 ## Where things are
 

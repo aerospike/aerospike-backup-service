@@ -5,17 +5,33 @@ package integration
 import (
 	"fmt"
 	"os"
+	"slices"
 )
 
 // envShard splits a run over processes started at the same time: "2/6" makes this process the
-// second of six. The tests go round the shards in the order they run, and a process skips those
-// of the other shards. Each process starts its own containers, so the shards share nothing.
+// second of six, and it skips the tests of the other shards. Each process starts its own
+// containers, so the shards share nothing.
 const envShard = "ABS_IT_SHARD"
 
-// shard is one of total equal shares of the tests.
+// slowTests are the tests a run spends most of its time in, longest first. They are dealt apart
+// from the others, so that the longest ones land in different shards. A test missing here is
+// dealt with the others: the run is as complete, only less even.
+var slowTests = []string{
+	"TestServerRestoreOptions",
+	"TestServerRestoreByTimestampWorkflow",
+	"TestServerRestoreMixedChainByTimestamp",
+	"TestServerProgress",
+	"TestServerRestoreByTimestampIntoEmptyNamespace",
+	"TestServerMultipleNamespaces",
+	"TestServerRestoreByPath",
+	"TestServerRestoreCancel",
+	"TestServerRestoreFuzzyChainByTimestamp",
+}
+
+// shard is one of total shares of the tests.
 type shard struct {
 	index, total int
-	// seen counts the tests met so far: it tells whose turn the next one is.
+	// seen counts the tests met so far that are not slow: it tells whose turn the next one is.
 	seen int
 }
 
@@ -40,17 +56,33 @@ func useShardFromEnv() error {
 	return nil
 }
 
-// takesNext reports whether the next test is this shard's, and counts it.
-func (s *shard) takesNext() bool {
+// takes reports whether test is this shard's. Every process sees the same tests in the same
+// order, so the shards agree on the deal without talking.
+func (s *shard) takes(test string) bool {
+	if position := slices.Index(slowTests, test); position >= 0 {
+		return s.ofSlow(position) == s.index
+	}
+
 	turn := s.seen%s.total + 1
 	s.seen++
 
 	return turn == s.index
 }
 
+// ofSlow is the shard of the slow test at position. The deal goes over the shards and then
+// back, so the shard with the longest test gets the shortest of the next round.
+func (s *shard) ofSlow(position int) int {
+	round, place := position/s.total, position%s.total
+	if round%2 == 1 {
+		return s.total - place
+	}
+
+	return place + 1
+}
+
 // BeforeTest skips a test of another shard.
-func (s *Suite) BeforeTest(_, _ string) {
-	if !ownShard.takesNext() {
+func (s *Suite) BeforeTest(_, test string) {
+	if !ownShard.takes(test) {
 		s.T().Skipf("runs in another shard: this is %d of %d", ownShard.index, ownShard.total)
 	}
 }
