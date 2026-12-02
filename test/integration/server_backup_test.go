@@ -48,7 +48,7 @@ func (s *ServerBackupSuite) TestServerRestoreByPath() {
 func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 	const wantIndexes = 2 // age_sidx + set_sidx
 
-	e := s.setupEnv(s.serverBackupConfig)
+	e := s.setupEnv(s.serverBackupConfig, fuzzyBackups)
 
 	task, err := s.client.CreateIndex(nil, serverNamespace, setName, "age_sidx", ageBin, as.NUMERIC)
 	s.Require().NoError(err)
@@ -72,7 +72,7 @@ func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 		s.Equal(uint64(wantIndexes), fullBackup.SecondaryIndexCount)
 	})
 
-	restoreStatus := s.restoreIntoDestination(e, fullBackup.Key)
+	restoreStatus := s.restoreFuzzyIntoDestination(e, fullBackup.Key)
 	s.Run("restore_index_count", func() {
 		s.T().Skip("SERVER-2448: a server restore reports no index count")
 		s.Equal(uint64(wantIndexes), restoreStatus.IndexCount)
@@ -179,9 +179,10 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampWorkflow() {
 }
 
 // TestServerRestoreByTimestampIntoEmptyNamespace restores a full and an incremental backup by
-// timestamp into a destination namespace that holds no records, in each restore mode. An empty
-// namespace is where restore by timestamp switches a scan restore to the unique policy, which
-// applies a chain newest first; the server takes a chain only full backup first.
+// timestamp into a destination namespace that holds no records, in each restore mode, then in
+// fuzzy mode into the live source namespace. An empty namespace is where restore by timestamp
+// switches a scan restore to the unique policy, which applies a chain newest first; the server
+// takes a chain only full backup first.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 	e := s.setupEnv(s.serverBackupConfig)
 
@@ -206,16 +207,28 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 			s.assertRecordsIn(s.destinationClient, serverNamespace, []int{2, 3})
 		})
 	}
+
+	// A record deleted in the live source namespace comes back with its value from the
+	// incremental backup.
+	s.Run("fuzzy_into_source", func() {
+		s.deleteRecordIn(s.client, serverNamespace, 0)
+
+		status := s.restoreByTimestampInto(e, time.Now(), clusterName, dto.RestoreModeFuzzy)
+
+		s.Equal(dto.RestoreSuccess, status.Status)
+		s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
+	})
 }
 
 // TestServerRestoreByTimestampCumulativeWorkflow mirrors TestRestoreByTimestampCumulativeWorkflow
-// with server-side backup: runs full backup, incremental backup, another incremental backup,
-// then restores the namespace into the destination cluster to a point in time. Since the mode
-// is cumulative, the second incremental should cover the first one.
+// with fuzzy server-side backups: runs full backup, incremental backup, another incremental
+// backup, then restores the namespace into the emptied destination cluster to a point in time, in
+// fuzzy mode. Since the mode is cumulative, the second incremental covers the first one, which
+// the restore skips.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampCumulativeWorkflow() {
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
 		c.BackupPolicies[policyName].IncrMode = dto.IncrModeCumulative
-	})
+	}, fuzzyBackups)
 
 	var fullBackup, incrBackup1, incrBackup2 dto.BackupDetails
 
@@ -255,8 +268,11 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampCumulativeWorkflow() {
 
 	// The chain starts with the full backup, which holds no records.
 	s.Run("restore_by_timestamp", func() {
-		status := s.restoreIntoDestinationByTimestamp(e, time.Now())
+		s.emptyNamespace(s.destinationClient, serverNamespace)
+		before := s.restoreJobIDs()
+		status := s.restoreByTimestampInto(e, time.Now(), destinationClusterName, dto.RestoreModeFuzzy)
 		s.Equal(dto.RestoreSuccess, status.Status)
+		s.Len(s.restoreJobIDs(), len(before)+2, "one server job for the full backup and one for the second incremental")
 		// The chain is the full backup and the second incremental: the first incremental is skipped.
 		s.Run("inserted_records", func() {
 			s.Equal(uint64(2), status.InsertedRecords)

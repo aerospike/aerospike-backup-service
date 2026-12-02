@@ -492,6 +492,21 @@ func (s *ServerBuildSuite) restoreIntoDestinationWithPolicy(
 	return s.restoreByPathInto(e, key, destinationClusterName, &dto.RestorePolicy{BaseRestorePolicy: policy})
 }
 
+// fuzzyBackups makes the routine's backups fuzzy, which the server finishes without the strict
+// backup's checkpoint wait. For tests whose subject is not the consistency.
+func fuzzyBackups(c *dto.Config) {
+	c.BackupPolicies[policyName].Consistency = dto.BackupConsistencyFuzzy
+}
+
+// restoreFuzzyIntoDestination restores the fuzzy backup at key into the destination namespace in
+// fuzzy mode. A fuzzy restore keeps the records already there, so it empties the namespace first.
+func (s *ServerBuildSuite) restoreFuzzyIntoDestination(e *env, key string) dto.RestoreJobStatus {
+	s.emptyNamespace(s.destinationClient, serverNamespace)
+
+	return s.restoreByPathInto(e, key, destinationClusterName,
+		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeFuzzy}})
+}
+
 // restoreByPathInto restores the backup at key into cluster with policy via POST
 // /v1/restore/full, and waits for the job to succeed.
 func (s *ServerBuildSuite) restoreByPathInto(
