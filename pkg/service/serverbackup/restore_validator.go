@@ -65,7 +65,7 @@ func checkStrictSources(mode model.RestoreMode, backups []model.BackupDetails) e
 	for _, b := range backups {
 		if !isStrict(b) {
 			return fmt.Errorf("backup %s is %s, and mode %q restores strict backups only; "+
-				"restore it by path in mode %q", b.Key, b.Consistency, model.RestoreModeStrict, model.RestoreModeFuzzy)
+				"restore it in mode %q", b.Key, b.Consistency, model.RestoreModeStrict, model.RestoreModeFuzzy)
 		}
 	}
 
