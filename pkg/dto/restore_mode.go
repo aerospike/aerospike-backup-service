@@ -111,8 +111,8 @@ func validateRestorePolicy(policy *model.RestorePolicy, config *model.Config) er
 		return err
 	}
 
-	// The server retries, throttles and tolerates the failed writes of a fuzzy restore. A strict
-	// restore writes no record through the write path, so these options have no effect on it.
+	// Only a fuzzy restore takes these options. The server refuses a strict restore that sets one,
+	// so they are rejected here as a bad request instead.
 	return rejectOptions("restore policy", unsupportedInStrictMode,
 		option{"retry-policy", policy.RetryPolicy != nil},
 		option{"max-inflight", policy.MaxInflight != nil},

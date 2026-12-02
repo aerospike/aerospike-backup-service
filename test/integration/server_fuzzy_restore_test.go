@@ -18,8 +18,8 @@ import (
 // value, while a deleted record and one deleted and written again get their backed-up values
 // back. A record the backup does not hold stays. The restore sets a retry policy, max-inflight,
 // ignore-record-error and apply-metadata-last, which the server accepts for a fuzzy restore, and
-// its status counts the records of the backup and, as fresher,
-// those the generation check kept out.
+// its status counts the records of the backup and, as fresher, those the generation check kept
+// out.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoSource() {
 	e := s.setupEnv(s.serverBackupConfig, fuzzyBackups)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
