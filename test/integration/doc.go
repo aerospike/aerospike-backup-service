@@ -30,4 +30,6 @@
 //	azurite.go      Azure Blob (Azurite)
 //	containers.go   container lifecycle and host-port pinning shared by the above
 //	images.go       every image the suites use, pulled in parallel by TestMain
+//	shard.go        the share of the tests one process runs, when a run is split
+//	                over several
 package integration

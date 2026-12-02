@@ -16,6 +16,14 @@ then the case:
 go test -tags=integration -count=1 -v ./test/integration/ -run 'TestStorage/TestS3/static_credentials_from_secret_agent'
 ```
 
+To split the run over processes started at the same time, set the number of shards. Each
+process starts its own containers and runs every n-th test; its output goes to
+`build/target/integration/shard-<i>.log`:
+
+```bash
+make test-integration INTEGRATION_SHARDS=6
+```
+
 ## Where things are
 
 - **`*_test.go` files are the tests.** `suite_test.go` declares the suites and their

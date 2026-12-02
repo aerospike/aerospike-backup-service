@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	// backupTimeout bounds how long a test waits for a backup, a restore or a metric.
-	backupTimeout = 5 * time.Second
+	// backupTimeout bounds how long a test waits for a backup, a restore or a metric. The margin
+	// is for a host busy starting the containers of other shards.
+	backupTimeout = 30 * time.Second
 	// pollInterval is how often the service is asked again while waiting.
 	pollInterval = 250 * time.Millisecond
 )
