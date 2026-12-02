@@ -64,7 +64,7 @@ type BackupPolicy struct {
 	// Sealed determines whether backup should include keys updated during the backup process.
 	// When true, the backup contains only records that last modified before backup started.
 	// When false (default), records updated during backup might be included in the backup, but it's not guaranteed.
-	Sealed *bool `yaml:"sealed,omitempty" json:"sealed,omitempty" default:"false"`
+	Sealed *bool `yaml:"sealed,omitempty" json:"sealed,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 	// If set to true, base-64 encoding is not applied to BLOBs (Bytes, HLL, RawMap, RawList), resulting in smaller backup files.
 	Compact *bool `yaml:"compact,omitempty" json:"compact,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 	// Allows incremental backups to run concurrently.
