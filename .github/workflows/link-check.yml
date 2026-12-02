@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@46b06cea07f9e64621fdf066ba77ac6915163d43 # v2.22.3
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
 
@@ -78,7 +78,16 @@ jobs:
         if: steps.changes.outputs.changed == 'true'
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --config .lychee.toml .
+          # The Helm chart README links to this repo's docs by absolute
+          # github.com URL (Artifact Hub renders it outside the repo), and
+          # github.com answers those requests with random 503s. Remap them to
+          # the checked-out files so they are still verified, including
+          # #anchors, without a network call. The remap lives here rather than
+          # in .lychee.toml because it needs the absolute workspace path.
+          args: >-
+            --config .lychee.toml
+            --remap '^https://github\.com/aerospike/aerospike-backup-service/(blob|tree)/main/(.*)$ file://${{ github.workspace }}/$2'
+            .
           fail: true
           jobSummary: true
 

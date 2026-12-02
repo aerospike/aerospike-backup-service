@@ -84,8 +84,6 @@ type BackupPolicy struct {
 	// * best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan
 	//   is complete on every node.
 	// * fuzzy: the base scan only, each record as of when it was read.
-	// A fuzzy backup restores only in restore mode fuzzy, and only on its own, so a restore by
-	// timestamp that needs any other backup with it fails.
 	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,best-effort,fuzzy" example:"strict" extensions:"x-nullable,x-backup-mode=server"`
 }
 

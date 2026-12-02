@@ -470,6 +470,39 @@ func TestConfig_ScheduleTimezoneRoundTrip(t *testing.T) {
 	}
 }
 
+// TestConfigValidate_ServerChainWithoutPolicy checks that a routine that names no policy, or an
+// empty one, is held to the chain limit like one with the default policy.
+func TestConfigValidate_ServerChainWithoutPolicy(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]func(*Config){
+		"no policy":    func(c *Config) { c.BackupRoutines["routine1"].BackupPolicy = "" },
+		"empty policy": func(c *Config) { c.BackupPolicies["policy1"] = nil },
+	}
+
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			config := validConfig()
+			delete(config.BackupRoutines, "routine2")
+			config.ServiceConfig.Backup = &BackupCommonConfig{BackupMode: BackupModeServer}
+			config.Storage["storage1"] = &Storage{
+				S3Storage: &S3Storage{Bucket: "bucket", S3Region: "eu-central-1", Path: "backups"},
+			}
+			routine := config.BackupRoutines["routine1"]
+			routine.IntervalCron = "0 0 0 * * SUN"
+			routine.IncrIntervalCron = "0 0 * * * *"
+			change(config)
+
+			err := config.Validate()
+
+			require.ErrorIs(t, err, errInvalidValue)
+			require.ErrorContains(t, err, "applies at most 32 backups")
+		})
+	}
+}
+
 func TestValidateServerChain(t *testing.T) {
 	t.Parallel()
 
@@ -513,7 +546,7 @@ func TestValidateServerChain(t *testing.T) {
 				return
 			}
 			require.ErrorIs(t, err, errInvalidValue)
-			require.ErrorContains(t, err, "a server restore applies at most 32 backups")
+			require.ErrorContains(t, err, "a server restore job applies at most 32 backups")
 		})
 	}
 }
