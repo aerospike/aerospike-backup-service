@@ -37,7 +37,7 @@ func TestRestoreValidator(t *testing.T) {
 			mode:    model.RestoreModeStrict,
 			backups: []model.BackupDetails{strict, fuzzy},
 			wantErr: `backup routine/261028T121000-fuzz is fuzzy, and mode "strict" restores strict backups only; ` +
-				`restore it by path in mode "fuzzy"`,
+				`restore it in mode "fuzzy"`,
 		},
 		{
 			// A consistency this version does not know is not strict, as the server treats it.
@@ -48,7 +48,7 @@ func TestRestoreValidator(t *testing.T) {
 				BackupMetadata: model.BackupMetadata{Consistency: "eventual"},
 			}},
 			wantErr: `backup routine/261028T122000-unkn is eventual, and mode "strict" restores strict backups ` +
-				`only; restore it by path in mode "fuzzy"`,
+				`only; restore it in mode "fuzzy"`,
 		},
 	}
 

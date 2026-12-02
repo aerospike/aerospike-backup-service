@@ -445,6 +445,35 @@ func (s *ServerBuildSuite) assertServerBackupListed(e *env, backupType model.Bac
 	s.Failf("backup not listed", "%s backup %s is not listed", backupType, want.Key)
 }
 
+// backUp runs a backup of backupType of the routine and returns it, once ABS reports it as the
+// routine's last one, which the next incremental backup builds on.
+func (s *ServerBuildSuite) backUp(e *env, backupType model.BackupType) dto.BackupDetails {
+	s.triggerBackup(e, backupType)
+	backup := s.waitForFinishedBackup(e, backupType)
+	s.waitForLastBackup(e, backupType, backup.Created)
+
+	return backup
+}
+
+// setBackupConsistency changes the consistency of the routine's backup policy through the
+// configuration API, so that the routine's next backups are made with it.
+func (s *ServerBuildSuite) setBackupConsistency(e *env, consistency dto.BackupConsistency) {
+	policyURL := e.baseURL + "/v1/config/policies/" + policyName
+
+	status, body := s.do(e, http.MethodGet, policyURL, nil)
+	s.Require().Equal(http.StatusOK, status, "read the policy: %s", body)
+
+	var policy dto.BackupPolicy
+	s.Require().NoError(decoder.Deserialize(&policy, bytes.NewReader(body), decoder.JSON))
+	policy.Consistency = consistency
+
+	updated, err := decoder.Marshal(policy, decoder.JSON, false)
+	s.Require().NoError(err)
+
+	status, body = s.do(e, http.MethodPut, policyURL, updated)
+	s.Require().Equal(http.StatusOK, status, "update the policy: %s", body)
+}
+
 // restoreIntoDestination restores the backup at key into the destination cluster, strict, via
 // POST /v1/restore/full, and waits for the job to succeed.
 func (s *ServerBuildSuite) restoreIntoDestination(e *env, key string) dto.RestoreJobStatus {
@@ -533,6 +562,32 @@ func (s *ServerBuildSuite) recordBins(client *as.Client, set string, key int) as
 	s.Require().NoError(err)
 
 	return record.Bins
+}
+
+// recordAges returns the age of the record under each of the keys 0 to keys-1 in setName of
+// serverNamespace, by key. A key without a record is left out.
+func (s *ServerBuildSuite) recordAges(client *as.Client, keys int) map[int]int {
+	ages := make(map[int]int)
+	for key := range keys {
+		if bins := s.recordBins(client, setName, key); bins != nil {
+			ages[key], _ = bins[ageBin].(int)
+		}
+	}
+
+	return ages
+}
+
+// deleteDurably deletes the record under key in setName of serverNamespace and leaves a
+// tombstone, which a strict backup holds as a delete.
+func (s *ServerBuildSuite) deleteDurably(client *as.Client, key int) {
+	asKey, err := as.NewKey(serverNamespace, setName, key)
+	s.Require().NoError(err)
+
+	policy := as.NewWritePolicy(0, 0)
+	policy.DurableDelete = true
+
+	_, err = client.Delete(policy, asKey)
+	s.Require().NoError(err)
 }
 
 // emptyNamespace deletes every record of ns. Unlike a truncate it leaves no truncate state, for
