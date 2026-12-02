@@ -160,3 +160,30 @@ func (s *ServerBackupSuite) TestServerStrictRestoreOfFuzzyBackupRejected() {
 		})
 	}
 }
+
+// TestServerStrictRestoreOfIncrementalBackupRejected seeds an incremental backup and restores it
+// by path in strict mode. The server would clear the namespace and load only the backup's changes,
+// so ABS refuses the restore before the server is asked, and the destination namespace keeps its
+// records. The backup is seeded, since the refusal reads only its metadata.
+func (s *ServerBackupSuite) TestServerStrictRestoreOfIncrementalBackupRejected() {
+	const strayKey = 7
+
+	key := s.seedServerBackup(s.storagePath(), listermodels.Metadata{
+		BackupID: "250101T001000-inc1", Namespace: serverNamespace, Status: listermodels.BackupStatusComplete,
+		AchievedConsistency: listermodels.AchievedConsistencyStrict,
+		BackupType:          listermodels.BackupTypeIncremental,
+		ModifiedAfterUnixS:  time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).Unix(),
+	})
+	e := s.setupEnv(s.serverBackupConfig)
+	s.putRecordIn(s.destinationClient, serverNamespace, strayKey, 70)
+	before := s.restoreJobIDs()
+	request := pathRestoreRequest(key, destinationClusterName,
+		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
+
+	job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/incremental", request), serverJobTimeout)
+
+	s.Equal(dto.RestoreFailure, job.Status)
+	s.Contains(job.Error, `backup `+key+` is incremental, and mode "strict" would clear the namespace`)
+	s.Equal(before, s.restoreJobIDs(), "a restore job started")
+	s.NotNil(s.recordBins(s.destinationClient, setName, strayKey), "the refused restore cleared the namespace")
+}
