@@ -123,5 +123,5 @@ var InfoRetryPolicy = &models.RetryPolicy{
 	BaseTimeout: 1000 * time.Millisecond,
 	Multiplier:  1.5,
 	MaxRetries:  10,
-	ShouldRetry: backup.Retryable,
+	ShouldRetry: backup.RetryableAerospike,
 }
