@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,6 +123,36 @@ func chainOf(namespace string) (full, incremental model.BackupDetails) {
 	incremental.From = fullTime
 
 	return full, incremental
+}
+
+// chainWith returns a chain of namespace bar, oldest backup first: the full backup and an
+// incremental backup for each further consistency, ten minutes apart.
+func chainWith(consistencies ...model.BackupConsistency) []model.BackupDetails {
+	fullTime := time.Date(2026, 10, 20, 9, 1, 11, 0, time.UTC)
+
+	chain := make([]model.BackupDetails, len(consistencies))
+	for i, consistency := range consistencies {
+		created := fullTime.Add(time.Duration(i) * 10 * time.Minute)
+
+		chain[i] = chainBackup(created.Format("060102T150405") + "-aaaa")
+		chain[i].Created = created
+		chain[i].Consistency = consistency
+		if i > 0 {
+			chain[i].From = chain[i-1].Created
+		}
+	}
+
+	return chain
+}
+
+// idsOf returns the ids of the backups, joined as a restore job is sent them.
+func idsOf(backups ...model.BackupDetails) string {
+	ids := make([]string, len(backups))
+	for i, b := range backups {
+		_, ids[i] = splitBackupKey(b.Key)
+	}
+
+	return strings.Join(ids, ",")
 }
 
 // restoreAfter returns a request to restore the routine to a time after the backup.
@@ -255,8 +287,8 @@ func TestRestoreManager_RestoreByTime_NamespaceFails(t *testing.T) {
 }
 
 // TestRestoreManager_RestoreByTime_ChainTooLong checks that a restore is refused before any job
-// starts, and before the destination is connected to, when one namespace's chain is longer than
-// the server restores in one job, even though the other namespace's chain is short.
+// starts, and before the destination is connected to, when one namespace's chain starts with more
+// strict backups than the server restores in one job, even though the other namespace's chain is short.
 func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 	t.Parallel()
 	env := newRestoreManagerEnv(t)
@@ -282,38 +314,181 @@ func TestRestoreManager_RestoreByTime_ChainTooLong(t *testing.T) {
 	status := env.waitForJob(t, jobID)
 	assert.Equal(t, model.RestoreFailure, status.Status)
 	require.EqualError(t, status.Error,
-		"restore chain of namespace baz has 33 backups, the server restores at most 32 in one job")
+		"restore chain of namespace baz starts with 33 strict backups, the server restores at most 32 in one job")
 }
 
-// TestRestoreManager_RestoreByTime_FuzzyBackup checks that a fuzzy backup restores by time in
-// mode fuzzy when it is the only backup of its namespace's chain.
+// TestFirstJobLen checks how many backups the first server restore job of a chain applies. S is a
+// strict backup, U one of no recorded consistency, which counts as strict, F a fuzzy one and X one
+// of a consistency ABS does not know.
+func TestFirstJobLen(t *testing.T) {
+	t.Parallel()
+
+	consistencies := map[rune]model.BackupConsistency{
+		'S': model.BackupConsistencyStrict, 'U': "", 'F': model.BackupConsistencyFuzzy, 'X': "eventual",
+	}
+
+	tests := []struct {
+		chain string
+		want  int
+	}{
+		{chain: "S", want: 1},
+		{chain: "SSS", want: 3},
+		{chain: "USU", want: 3},
+		{chain: "F", want: 1},
+		{chain: "FSS", want: 1},
+		{chain: "SSF", want: 2},
+		{chain: "SFSS", want: 1},
+		{chain: "SSXS", want: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.chain, func(t *testing.T) {
+			t.Parallel()
+
+			backups := make([]model.BackupDetails, 0, len(tt.chain))
+			for _, kind := range tt.chain {
+				backups = append(backups, model.BackupDetails{
+					BackupMetadata: model.BackupMetadata{Consistency: consistencies[kind]},
+				})
+			}
+
+			assert.Equal(t, tt.want, firstJobLen(backups))
+		})
+	}
+}
+
+// TestCheckFirstJobs checks that only the first server restore job of a chain is held to the most
+// backups the server restores in one job: the backups after it are a job each.
+func TestCheckFirstJobs(t *testing.T) {
+	t.Parallel()
+
+	strict := func(n int) []model.BackupConsistency {
+		return slices.Repeat([]model.BackupConsistency{model.BackupConsistencyStrict}, n)
+	}
+	fuzzy := func(n int) []model.BackupConsistency {
+		return slices.Repeat([]model.BackupConsistency{model.BackupConsistencyFuzzy}, n)
+	}
+
+	tests := []struct {
+		name    string
+		chain   []model.BackupConsistency
+		wantErr string
+	}{
+		{name: "as many strict backups as a job takes", chain: strict(model.MaxServerRestoreChain)},
+		{name: "fuzzy backups after a full job", chain: append(strict(model.MaxServerRestoreChain), fuzzy(8)...)},
+		{name: "a long chain of fuzzy backups", chain: fuzzy(model.MaxServerRestoreChain + 9)},
+		{
+			name:    "one strict backup too many",
+			chain:   strict(model.MaxServerRestoreChain + 1),
+			wantErr: "restore chain of namespace bar starts with 33 strict backups, the server restores at most 32 in one job",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			chain := chainWith(tt.chain...)
+
+			err := checkFirstJobs(map[string]service.RestoreChain{"bar": {Full: chain[0], Incrementals: chain[1:]}})
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.EqualError(t, err, tt.wantErr)
+		})
+	}
+}
+
+// TestRestoreManager_RestoreByTime_FuzzyBackup checks that a chain with a fuzzy backup restores
+// by time in mode fuzzy with one server job after another: the strict backups before the fuzzy
+// one in one job, then each backup in a job of its own.
 func TestRestoreManager_RestoreByTime_FuzzyBackup(t *testing.T) {
 	t.Parallel()
 	env := newRestoreManagerEnv(t)
 
-	full, _ := chainOf("bar")
-	full.Consistency = model.BackupConsistencyFuzzy
-	env.expectBackups(full)
+	chain := chainWith(model.BackupConsistencyStrict, model.BackupConsistencyStrict,
+		model.BackupConsistencyFuzzy, model.BackupConsistencyStrict)
+	env.expectBackups(chain...)
 	env.expectClient()
-	env.expectRestore(t, "bar", fullID)
+	// Jobs that start in another order get the backups of another job, and fail the test.
+	env.expectRestore(t, "bar", idsOf(chain[0], chain[1]))
+	env.expectRestore(t, "bar", idsOf(chain[2]))
+	env.expectRestore(t, "bar", idsOf(chain[3]))
 
-	jobID := env.manager.RestoreByTime(restoreAfter(full))
+	jobID := env.manager.RestoreByTime(restoreAfter(chain[3]))
 
 	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
 }
 
-// TestRestoreManager_RefusesBeforeAnyJob checks that a restore the server would refuse is refused
-// before any job starts: a strict restore of a fuzzy backup, by path and by time, and a restore by
-// time whose chain of a namespace holds a fuzzy full or incremental backup next to another backup,
-// even though the other namespace's chain is strict.
+// TestRestoreManager_RestoreByTime_JobFails checks that a chain restored by several server jobs
+// stops at the job that fails, and that the error says how many backups are restored.
+func TestRestoreManager_RestoreByTime_JobFails(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	chain := chainWith(model.BackupConsistencyStrict, model.BackupConsistencyStrict,
+		model.BackupConsistencyFuzzy, model.BackupConsistencyStrict, model.BackupConsistencyStrict)
+	env.expectBackups(chain...)
+	env.expectClient()
+	env.expectRestore(t, "bar", idsOf(chain[0], chain[1]))
+	env.expectRestore(t, "bar", idsOf(chain[2]))
+	env.expectStart(t, "bar", idsOf(chain[3]), "", errors.New("refused"))
+
+	jobID := env.manager.RestoreByTime(restoreAfter(chain[4]))
+
+	status := env.waitForJob(t, jobID)
+	assert.Equal(t, model.RestoreFailure, status.Status)
+	require.EqualError(t, status.Error, "failed to restore routine routine, namespace bar by timestamp: "+
+		"restored 3 of the chain's backups, but not backup "+chain[3].Key+": failed to start server restore: refused")
+}
+
+// TestRestoreManager_RestoreByTime_Canceled checks that canceling a restore whose chain takes
+// several server jobs aborts the running one and starts no other.
+func TestRestoreManager_RestoreByTime_Canceled(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	full, incremental := chainOf("bar")
+	full.Consistency = model.BackupConsistencyFuzzy
+	env.expectBackups(full, incremental)
+	env.expectClient()
+
+	started := make(chan struct{})
+	env.infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, *infomodels.RequestRestore) (string, error) {
+			close(started)
+
+			return restoreJobID, nil
+		})
+	env.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(
+		&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive}, nil).AnyTimes()
+	env.infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", restoreJobID).Return(nil)
+
+	jobID := env.manager.RestoreByTime(restoreAfter(incremental))
+	<-started
+	require.NoError(t, env.manager.CancelRestore(jobID))
+
+	assert.Equal(t, model.RestoreCanceled, env.waitForJob(t, jobID).Status)
+}
+
+// TestRestoreManager_RefusesBeforeAnyJob checks that a strict restore of a fuzzy backup, which the
+// server would refuse, is refused before any job starts: by path, by time, and by time when the
+// fuzzy backup is in the chain of one namespace and the other namespace's chain is strict.
 func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 	t.Parallel()
 
-	fuzzyFull, barIncremental := chainOf("bar")
+	fuzzyFull, _ := chainOf("bar")
 	fuzzyFull.Consistency = model.BackupConsistencyFuzzy
 	barFull, fuzzyIncremental := chainOf("bar")
 	fuzzyIncremental.Consistency = model.BackupConsistencyFuzzy
 	strictFull, strictIncremental := chainOf("baz")
+
+	refusal := func(backupID string) string {
+		return "backup routine/" + backupID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
+			`restore it in mode "fuzzy"`
+	}
 
 	tests := []struct {
 		name    string
@@ -321,7 +496,7 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name: "strict restore by path",
+			name: "by path",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
 				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(fuzzyFull, nil)
 				request := restoreRequestOf(fuzzyFull)
@@ -329,11 +504,10 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 
 				return env.manager.Restore(request)
 			},
-			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
-				`restore it by path in mode "fuzzy"`,
+			wantErr: refusal(fullID),
 		},
 		{
-			name: "strict restore by time",
+			name: "by time",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
 				env.expectBackups(fuzzyFull)
 				request := restoreAfter(fuzzyFull)
@@ -341,28 +515,18 @@ func TestRestoreManager_RefusesBeforeAnyJob(t *testing.T) {
 
 				return env.manager.RestoreByTime(request)
 			},
-			wantErr: "backup routine/" + fullID + ` is fuzzy, and mode "strict" restores strict backups only; ` +
-				`restore it by path in mode "fuzzy"`,
+			wantErr: refusal(fullID),
 		},
 		{
-			name: "fuzzy restore by time of a chain with a fuzzy full backup",
-			start: func(env *restoreManagerEnv) model.RestoreJobID {
-				env.expectBackups(fuzzyFull, strictFull, barIncremental, strictIncremental)
-
-				return env.manager.RestoreByTime(restoreAfter(barIncremental))
-			},
-			wantErr: "restore chain of namespace bar holds backup routine/" + fullID + ", which is fuzzy, and " +
-				"the server restores more than one backup only when every one is strict",
-		},
-		{
-			name: "fuzzy restore by time of a chain with a fuzzy incremental backup",
+			name: "by time, with a strict chain in another namespace",
 			start: func(env *restoreManagerEnv) model.RestoreJobID {
 				env.expectBackups(barFull, strictFull, fuzzyIncremental, strictIncremental)
+				request := restoreAfter(fuzzyIncremental)
+				request.Policy = strictPolicy
 
-				return env.manager.RestoreByTime(restoreAfter(fuzzyIncremental))
+				return env.manager.RestoreByTime(request)
 			},
-			wantErr: "restore chain of namespace bar holds backup routine/" + incr1ID + ", which is fuzzy, and " +
-				"the server restores more than one backup only when every one is strict",
+			wantErr: refusal(incr1ID),
 		},
 	}
 
