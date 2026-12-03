@@ -178,9 +178,10 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampWorkflow() {
 }
 
 // TestServerRestoreByTimestampIntoEmptyNamespace restores a full and an incremental backup by
-// timestamp into a namespace that holds no records, in each restore mode. An empty namespace is
-// where restore by timestamp switches a scan restore to the unique policy, which applies a chain
-// newest first; the server takes a chain only full backup first.
+// timestamp into a namespace that holds no records, in each restore mode, then in fuzzy mode into
+// the live namespace. An empty namespace is where restore by timestamp switches a scan restore to
+// the unique policy, which applies a chain newest first; the server takes a chain only full backup
+// first.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 	e := s.setupEnv(s.serverBackupConfig)
 
@@ -205,6 +206,16 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 			s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
 		})
 	}
+
+	// A record deleted in the live namespace comes back with its value from the incremental backup.
+	s.Run("fuzzy_into_live", func() {
+		s.deleteRecordIn(s.client, serverNamespace, 0)
+
+		status := s.restoreToTime(e, time.Now(), dto.RestoreModeFuzzy)
+
+		s.Equal(dto.RestoreSuccess, status.Status)
+		s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
+	})
 }
 
 // TestServerRestoreByTimestampCumulativeWorkflow mirrors TestRestoreByTimestampCumulativeWorkflow
