@@ -15,8 +15,8 @@
 //	                which shares one plain Aerospike node
 //	secured.go      SecuredClusterSuite: per-test Aerospike nodes with security
 //	                and TLS enabled
-//	serverbuild.go  ServerBuildSuite: two single-node clusters running a locally
-//	                built server, for server-side backup, and MinIO shared with them
+//	serverbuild.go  ServerBuildSuite: a single-node cluster running a locally built
+//	                server, for server-side backup, and MinIO shared with it
 //	names.go        the fixed names baseConfig registers (cluster, routine, …)
 //	service.go      env: a running ABS instance, over HTTP or HTTPS
 //	api.go          calls to the ABS REST API: trigger, list, wait, restore
@@ -30,4 +30,6 @@
 //	azurite.go      Azure Blob (Azurite)
 //	containers.go   container lifecycle and host-port pinning shared by the above
 //	images.go       every image the suites use, pulled in parallel by TestMain
+//	shard.go        the share of the tests one process runs, when a run is split
+//	                over several
 package integration
