@@ -3220,6 +3220,8 @@ const docTemplate = `{
                 "max-inflight": {
                     "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
                     "x-backup-mode": "server",
                     "x-nullable": true,
                     "example": 1000
@@ -4336,6 +4338,8 @@ const docTemplate = `{
                 "max-inflight": {
                     "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
                     "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
                     "x-backup-mode": "server",
                     "x-nullable": true,
                     "example": 1000

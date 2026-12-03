@@ -88,7 +88,7 @@ type BaseRestorePolicy struct {
 	// The maximum number of outstanding writes on each node, from 1 to 100000.
 	// If nil, the server default applies.
 	// Only for a server-side restore in fuzzy mode.
-	MaxInflight *int `yaml:"max-inflight,omitempty" json:"max-inflight,omitempty" example:"1000" extensions:"x-nullable,x-backup-mode=server"`
+	MaxInflight *int `yaml:"max-inflight,omitempty" json:"max-inflight,omitempty" example:"1000" minimum:"1" maximum:"100000" extensions:"x-nullable,x-backup-mode=server"`
 	// Continue the restore when a record fails to write. The failed records are counted
 	// as `ignored-records`.
 	// Only for a server-side restore in fuzzy mode.

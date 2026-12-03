@@ -106,7 +106,7 @@ var _ service.RestoreHandler = (*restoreJob)(nil)
 // number of records the job has finished with: written, filtered or failed. InsertedRecords is
 // the number it wrote, durable deletes included. SkippedRecords is the number it read but did not
 // write for any reason but a newer live record, which FresherRecords counts. IgnoredRecords is the
-// number whose write failed, which a restore with ignore-record-error goes on after.
+// number whose write failed and which the server tolerated because of ignore-record-error.
 func (j *restoreJob) Status() model.RestoreRun {
 	return model.RestoreRun{Counters: model.RestoreCounters{
 		ReadRecords:     j.readRecords.Load(),
@@ -120,13 +120,16 @@ func (j *restoreJob) Status() model.RestoreRun {
 // storeCounts keeps the record counts of status. Every node reads every change segment and
 // filters out the records of the partitions it does not own, so those are left out: each record
 // counts once, on the node that owns it. A fuzzy restore also filters out the records whose live
-// generation is not lower than the backup copy's: those are fresher, not skipped.
+// generation is not lower than the backup copy's: those are fresher, not skipped. Failed records
+// are ignored only when the server tolerated them; otherwise they failed the job.
 func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	j.readRecords.Store(status.Total - status.FilteredNotOurs)
 	j.insertedRecords.Store(status.Applied)
 	j.skippedRecords.Store(status.Filtered - status.FilteredNotOurs - status.GenerationSkipped)
 	j.fresherRecords.Store(status.GenerationSkipped)
-	j.ignoredRecords.Store(status.Failed)
+	if status.IgnoreRecordError {
+		j.ignoredRecords.Store(status.Failed)
+	}
 }
 
 // Wait polls the job until it is complete and the namespace is open to clients. When the server
