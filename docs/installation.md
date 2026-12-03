@@ -26,10 +26,10 @@ Usage:
   aerospike-backup-service [flags]
 
 Flags:
-  -c, --config string   configuration file path/URL
-  -h, --help            help for aerospike-backup-service
-  -r, --remote          use remote config file
-  -v, --version         version for aerospike-backup-service
+  -c, --config string          configuration file path/URL
+  -h, --help[=true|false]      help for aerospike-backup-service
+  -r, --remote[=true|false]    use remote config file
+  -v, --version[=true|false]   version for aerospike-backup-service
 ```
 <!-- /tag -->
 

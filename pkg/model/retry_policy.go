@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
+	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/models"
 )
 
@@ -55,7 +56,7 @@ func (policy *RetryPolicy) toLibraryModels(defaults *RetryPolicy) *models.RetryP
 		maxRetries = uint(policy.MaxRetries.Value)
 	}
 
-	return models.NewRetryPolicy(timeout, multiplier, maxRetries)
+	return models.NewRetryPolicy(timeout, multiplier, maxRetries, backup.RetryableAerospike)
 }
 
 // BaseTimeoutMsOrNil returns the base timeout in milliseconds, or nil if the policy sets none.

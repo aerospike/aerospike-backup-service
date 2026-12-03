@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
+	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/models"
 )
 
@@ -122,4 +123,5 @@ var InfoRetryPolicy = &models.RetryPolicy{
 	BaseTimeout: 1000 * time.Millisecond,
 	Multiplier:  1.5,
 	MaxRetries:  10,
+	ShouldRetry: backup.RetryableAerospike,
 }
