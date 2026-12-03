@@ -300,7 +300,10 @@ func TestStartRestore_StartOutcomeUnknown(t *testing.T) {
 
 // newTestRestoreJob returns the restore job "job" of namespace bar.
 func newTestRestoreJob(infoClient *aerospike.MockInfoGetter, mode model.RestoreMode) *restoreJob {
-	return &restoreJob{infoClient: infoClient, namespace: "bar", serverJobID: "job", mode: mode, logger: discardLogger}
+	job := &restoreJob{infoClient: infoClient, namespace: "bar", serverJobID: "job", mode: mode, logger: discardLogger}
+	job.progress.Store(new(0.0))
+
+	return job
 }
 
 func TestRestoreJob_Wait_UntilNamespaceOpen(t *testing.T) {

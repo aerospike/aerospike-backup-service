@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math"
 	"strings"
 	"sync/atomic"
 
@@ -71,6 +70,7 @@ func startRestore(
 	job := &restoreJob{
 		infoClient: infoClient, namespace: namespace, serverJobID: jobID, mode: policy.Mode, logger: logger,
 	}
+	job.progress.Store(new(0.0))
 	if err != nil {
 		startErr := fmt.Errorf("failed to start server restore: %w", explainRefusal(err, namespace))
 		if !errors.Is(err, asinfo.ErrOutcomeUnknown) {
@@ -101,9 +101,8 @@ type restoreJob struct {
 	skippedRecords  atomic.Uint64
 	fresherRecords  atomic.Uint64
 	ignoredRecords  atomic.Uint64
-	// The share of the job that is done, from 0 to 1, as the server last reported it. It is kept
-	// as the bits of a float64, since there is no atomic float.
-	progress atomic.Uint64
+	// The share of the job that is done, from 0 to 1, as the server last reported it.
+	progress atomic.Pointer[float64]
 }
 
 var _ service.RestoreHandler = (*restoreJob)(nil)
@@ -123,7 +122,7 @@ func (j *restoreJob) Status() model.RestoreRun {
 			FresherRecords:  j.fresherRecords.Load(),
 			IgnoredRecords:  j.ignoredRecords.Load(),
 		},
-		Progress: j.weight * math.Float64frombits(j.progress.Load()),
+		Progress: j.weight * *j.progress.Load(),
 	}
 }
 
@@ -137,7 +136,7 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	j.insertedRecords.Store(status.Applied)
 	j.skippedRecords.Store(status.Filtered - status.FilteredNotOurs - status.GenerationSkipped)
 	j.fresherRecords.Store(status.GenerationSkipped)
-	j.progress.Store(math.Float64bits(status.ProgressPct / 100))
+	j.progress.Store(new(status.ProgressPct / 100))
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
@@ -156,7 +155,7 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 	})
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
-		j.progress.Store(math.Float64bits(1))
+		j.progress.Store(new(1.0))
 
 		return nil
 	}
