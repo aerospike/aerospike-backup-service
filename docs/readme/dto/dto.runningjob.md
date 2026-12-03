@@ -11,7 +11,7 @@ RunningJob tracks progress of currently running job.
 | `percentage-done`     | The progress of the backup operation as a percentage.<br>This value is not guaranteed to be accurate.                                                                                                                                                     |
 | 🖥️ `server-jobs`      | The server jobs of a running server-side backup, in the order of their namespaces: one per<br>namespace whose job has reported its status, each as the server last reported it.<br>Array of: [dto.ServerBackupJob](dto.serverbackupjob.md)                |
 | `start-time`          | The time when the operation started.                                                                                                                                                                                                                      |
-| 🔍 `total-records`     | The total number of records to be processed.<br>Zero for a server-side backup, whose progress the server reports only as a percentage.                                                                                                                    |
+| 🔍 `total-records`     | The total number of records to be processed.<br>Zero for a server-side backup or restore, whose progress the server reports only as a percentage.                                                                                                         |
 
 🔍 = Only backup-mode `scan` accepts this field
 🖥️ = Only backup-mode `server` accepts this field

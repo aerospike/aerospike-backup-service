@@ -48,7 +48,7 @@ func NewRoutineStateFromModel(m model.RoutineState) RoutineState {
 // @Description RunningJob tracks progress of currently running job.
 type RunningJob struct {
 	// The total number of records to be processed.
-	// Zero for a server-side backup, whose progress the server reports only as a percentage.
+	// Zero for a server-side backup or restore, whose progress the server reports only as a percentage.
 	TotalRecords uint64 `json:"total-records,omitempty" example:"100" extensions:"x-backup-mode=scan"`
 	// The number of records that have been successfully backed up so far.
 	// For a server-side backup, the count can exceed the number of distinct records.

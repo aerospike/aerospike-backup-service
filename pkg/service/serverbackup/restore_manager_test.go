@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -86,6 +87,44 @@ func (e *restoreManagerEnv) expectRestore(t *testing.T, namespace, wantBackupIDs
 
 	e.expectStart(t, namespace, wantBackupIDs, restoreJobID, nil)
 	e.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), namespace, restoreJobID).Return(completeStatus, nil)
+}
+
+// expectHeldRestore expects one restore job to start in the namespace for the backups with
+// wantBackupIDs, and to stay pct percent done until release is called. Then it completes.
+func (e *restoreManagerEnv) expectHeldRestore(
+	t *testing.T, namespace, wantBackupIDs string, pct float64,
+) (release func()) {
+	t.Helper()
+
+	held := make(chan struct{})
+	release = sync.OnceFunc(func() { close(held) })
+	// A test that fails before it releases the job must not leave it waiting.
+	t.Cleanup(release)
+
+	e.expectStart(t, namespace, wantBackupIDs, restoreJobID, nil)
+	gomock.InOrder(
+		e.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), namespace, restoreJobID).Return(
+			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, ProgressPct: pct}, nil),
+		e.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), namespace, restoreJobID).DoAndReturn(
+			func(context.Context, string, string) (*infomodels.ResponseRestoreState, error) {
+				<-held
+
+				return completeStatus, nil
+			}),
+	)
+
+	return release
+}
+
+// requireProgress waits for the running restore job to report the progress want, from 0 to 1.
+func (e *restoreManagerEnv) requireProgress(t *testing.T, jobID model.RestoreJobID, want float64) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		status, err := e.manager.JobStatus(jobID)
+		require.NoError(c, err)
+		assert.InDelta(c, want, status.CurrentRestore.Progress, 1e-9)
+	}, 10*time.Second, 50*time.Millisecond)
 }
 
 // waitForJob waits for the restore job to end and returns its status.
@@ -277,28 +316,12 @@ func TestRestoreManager_RestoreByTime_Progress(t *testing.T) {
 	env.expectClient()
 	env.expectRestore(t, "bar", fullID+","+incr1ID)
 
-	// The restore of baz stays half done until the test has read the job's progress.
-	halfDone := make(chan struct{})
-	env.expectStart(t, "baz", fullID+","+incr1ID, restoreJobID, nil)
-	gomock.InOrder(
-		env.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "baz", restoreJobID).Return(
-			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, ProgressPct: 50}, nil),
-		env.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "baz", restoreJobID).DoAndReturn(
-			func(context.Context, string, string) (*infomodels.ResponseRestoreState, error) {
-				<-halfDone
-
-				return completeStatus, nil
-			}),
-	)
+	release := env.expectHeldRestore(t, "baz", fullID+","+incr1ID, 50)
 
 	jobID := env.manager.RestoreByTime(restoreAfter(barIncremental))
 
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		status, err := env.manager.JobStatus(jobID)
-		require.NoError(c, err)
-		assert.InDelta(c, 0.75, status.CurrentRestore.Progress, 1e-9)
-	}, 10*time.Second, 50*time.Millisecond)
-	close(halfDone)
+	env.requireProgress(t, jobID, 0.75)
+	release()
 
 	status := env.waitForJob(t, jobID)
 	assert.Equal(t, model.RestoreSuccess, status.Status)
@@ -443,7 +466,8 @@ func TestCheckFirstJobs(t *testing.T) {
 
 // TestRestoreManager_RestoreByTime_FuzzyBackup checks that a chain with a fuzzy backup restores
 // by time in mode fuzzy with one server job after another: the strict backups before the fuzzy
-// one in one job, then each backup in a job of its own.
+// one in one job, then each backup in a job of its own. The jobs split the namespace's share of
+// the progress evenly.
 func TestRestoreManager_RestoreByTime_FuzzyBackup(t *testing.T) {
 	t.Parallel()
 	env := newRestoreManagerEnv(t)
@@ -454,10 +478,14 @@ func TestRestoreManager_RestoreByTime_FuzzyBackup(t *testing.T) {
 	env.expectClient()
 	// Jobs that start in another order get the backups of another job, and fail the test.
 	env.expectRestore(t, "bar", idsOf(chain[0], chain[1]))
-	env.expectRestore(t, "bar", idsOf(chain[2]))
+	release := env.expectHeldRestore(t, "bar", idsOf(chain[2]), 50)
 	env.expectRestore(t, "bar", idsOf(chain[3]))
 
 	jobID := env.manager.RestoreByTime(restoreAfter(chain[3]))
+
+	// The first of the three jobs is done and the second is half done.
+	env.requireProgress(t, jobID, 0.5)
+	release()
 
 	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
 }
