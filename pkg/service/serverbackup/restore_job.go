@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -70,7 +71,6 @@ func startRestore(
 	job := &restoreJob{
 		infoClient: infoClient, namespace: namespace, serverJobID: jobID, mode: policy.Mode, logger: logger,
 	}
-	job.progress.Store(new(0.0))
 	if err != nil {
 		startErr := fmt.Errorf("failed to start server restore: %w", explainRefusal(err, namespace))
 		if !errors.Is(err, asinfo.ErrOutcomeUnknown) {
@@ -101,8 +101,12 @@ type restoreJob struct {
 	skippedRecords  atomic.Uint64
 	fresherRecords  atomic.Uint64
 	ignoredRecords  atomic.Uint64
-	// The share of the job that is done, from 0 to 1, as the server last reported it.
-	progress atomic.Pointer[float64]
+
+	// Guards progress, which Status reads while Wait polls.
+	mu sync.Mutex
+	// How far this server job has got, from 0 to 1: the highest percentage the server has
+	// reported, or 1 once the job is complete.
+	progress float64
 }
 
 var _ service.RestoreHandler = (*restoreJob)(nil)
@@ -114,6 +118,9 @@ var _ service.RestoreHandler = (*restoreJob)(nil)
 // number whose write failed and which the server tolerated because of ignore-record-error.
 // Progress is the job's share of the whole restore, scaled by how far the job has got.
 func (j *restoreJob) Status() model.RestoreRun {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
 	return model.RestoreRun{
 		Counters: model.RestoreCounters{
 			ReadRecords:     j.readRecords.Load(),
@@ -122,7 +129,7 @@ func (j *restoreJob) Status() model.RestoreRun {
 			FresherRecords:  j.fresherRecords.Load(),
 			IgnoredRecords:  j.ignoredRecords.Load(),
 		},
-		Progress: j.weight * *j.progress.Load(),
+		Progress: j.weight * j.progress,
 	}
 }
 
@@ -136,10 +143,20 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	j.insertedRecords.Store(status.Applied)
 	j.skippedRecords.Store(status.Filtered - status.FilteredNotOurs - status.GenerationSkipped)
 	j.fresherRecords.Store(status.GenerationSkipped)
-	j.progress.Store(new(status.ProgressPct / 100))
+	j.raiseProgress(status.ProgressPct / 100)
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
+}
+
+// raiseProgress records that the job has got as far as done, from 0 to 1. A lower value is
+// ignored: the server's percentage falls when a node joins or leaves the cluster, and the
+// progress of the job must not.
+func (j *restoreJob) raiseProgress(done float64) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+
+	j.progress = max(j.progress, done)
 }
 
 // Wait polls the job until it is complete and the namespace is open to clients. When the server
@@ -155,7 +172,7 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 	})
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
-		j.progress.Store(new(1.0))
+		j.raiseProgress(1)
 
 		return nil
 	}

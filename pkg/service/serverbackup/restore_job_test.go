@@ -300,10 +300,7 @@ func TestStartRestore_StartOutcomeUnknown(t *testing.T) {
 
 // newTestRestoreJob returns the restore job "job" of namespace bar.
 func newTestRestoreJob(infoClient *aerospike.MockInfoGetter, mode model.RestoreMode) *restoreJob {
-	job := &restoreJob{infoClient: infoClient, namespace: "bar", serverJobID: "job", mode: mode, logger: discardLogger}
-	job.progress.Store(new(0.0))
-
-	return job
+	return &restoreJob{infoClient: infoClient, namespace: "bar", serverJobID: "job", mode: mode, logger: discardLogger}
 }
 
 func TestRestoreJob_Wait_UntilNamespaceOpen(t *testing.T) {
@@ -425,6 +422,20 @@ func TestRestoreJob_Wait_Progress(t *testing.T) {
 	require.NoError(t, job.Wait(t.Context()))
 
 	assert.InDelta(t, 0.5, job.Status().Progress, 1e-9)
+}
+
+// TestRestoreJob_ProgressDoesNotFall checks that the job keeps the highest percentage the server
+// has reported when a later status reports a lower one.
+func TestRestoreJob_ProgressDoesNotFall(t *testing.T) {
+	t.Parallel()
+
+	job := newTestRestoreJob(nil, model.RestoreModeFuzzy)
+	job.weight = 1
+
+	job.storeCounts(&infomodels.ResponseRestoreState{ProgressPct: 60})
+	job.storeCounts(&infomodels.ResponseRestoreState{ProgressPct: 40})
+
+	assert.InDelta(t, 0.6, job.Status().Progress, 1e-9)
 }
 
 // TestRestoreJob_Wait_FailedWritesNotIgnored checks that the failed records of a job that did not
