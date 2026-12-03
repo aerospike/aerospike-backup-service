@@ -5,6 +5,7 @@ package integration
 import (
 	"fmt"
 	"os"
+	"path"
 	"slices"
 )
 
@@ -80,9 +81,10 @@ func (s *shard) ofSlow(position int) int {
 	return place + 1
 }
 
-// BeforeTest skips a test of another shard.
-func (s *Suite) BeforeTest(_, test string) {
-	if !ownShard.takes(test) {
+// skipOtherShards skips a test of another shard. Every SetupTest calls it first, so that such a
+// test costs no setup.
+func (s *Suite) skipOtherShards() {
+	if !ownShard.takes(path.Base(s.T().Name())) {
 		s.T().Skipf("runs in another shard: this is %d of %d", ownShard.index, ownShard.total)
 	}
 }

@@ -44,6 +44,7 @@ func (s *PlainClusterSuite) SetupSuite() {
 
 // SetupTest hands every test an empty namespace.
 func (s *PlainClusterSuite) SetupTest() {
+	s.skipOtherShards()
 	s.truncateNamespace()
 }
 

@@ -106,6 +106,8 @@ func (s *ServerBuildSuite) SetupSuite() {
 // SetupTest ends the backups left running, empties the namespaces and gives ABS the s3Profile
 // credentials.
 func (s *ServerBuildSuite) SetupTest() {
+	s.skipOtherShards()
+
 	credentialsFile := filepath.Join(s.T().TempDir(), "credentials")
 	s.Require().NoError(os.WriteFile(credentialsFile, []byte(awsCredentials()), 0o600))
 	s.T().Setenv("AWS_SHARED_CREDENTIALS_FILE", credentialsFile)
