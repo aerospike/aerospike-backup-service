@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"os"
@@ -239,6 +240,17 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	})
 	s.Require().True(ok, "the server never started restoring: restore-status %s",
 		s.info("restore-status"))
+
+	statusURL := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
+	ok = s.eventually(serverJobTimeout, pollInterval, func() bool {
+		var job dto.RestoreJobStatus
+		_, body := s.do(e, http.MethodGet, statusURL, nil)
+		s.Require().NoError(decoder.Deserialize(&job, bytes.NewReader(body), decoder.JSON))
+		s.Require().Equal(dto.RestoreRunning, job.Status, "the restore ended before it reported progress")
+
+		return job.CurrentRestore.PercentageDone > 0 && job.CurrentRestore.EstimatedEndTime != nil
+	})
+	s.Require().True(ok, "the running restore reported no progress")
 
 	status, body := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/restore/cancel/%d", e.baseURL, jobID), nil)
 	s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)

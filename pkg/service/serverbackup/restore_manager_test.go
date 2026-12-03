@@ -265,6 +265,46 @@ func TestRestoreManager_RestoreByTime(t *testing.T) {
 	assert.Equal(t, model.RestoreSuccess, env.waitForJob(t, jobID).Status)
 }
 
+// TestRestoreManager_RestoreByTime_Progress checks that each namespace weighs the same in the
+// progress of a restore by time, and that the job that succeeded reports 100%.
+func TestRestoreManager_RestoreByTime_Progress(t *testing.T) {
+	t.Parallel()
+	env := newRestoreManagerEnv(t)
+
+	barFull, barIncremental := chainOf("bar")
+	bazFull, bazIncremental := chainOf("baz")
+	env.expectBackups(barFull, bazFull, barIncremental, bazIncremental)
+	env.expectClient()
+	env.expectRestore(t, "bar", fullID+","+incr1ID)
+
+	// The restore of baz stays half done until the test has read the job's progress.
+	halfDone := make(chan struct{})
+	env.expectStart(t, "baz", fullID+","+incr1ID, restoreJobID, nil)
+	gomock.InOrder(
+		env.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "baz", restoreJobID).Return(
+			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, ProgressPct: 50}, nil),
+		env.infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "baz", restoreJobID).DoAndReturn(
+			func(context.Context, string, string) (*infomodels.ResponseRestoreState, error) {
+				<-halfDone
+
+				return completeStatus, nil
+			}),
+	)
+
+	jobID := env.manager.RestoreByTime(restoreAfter(barIncremental))
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		status, err := env.manager.JobStatus(jobID)
+		require.NoError(c, err)
+		assert.InDelta(c, 0.75, status.CurrentRestore.Progress, 1e-9)
+	}, 10*time.Second, 50*time.Millisecond)
+	close(halfDone)
+
+	status := env.waitForJob(t, jobID)
+	assert.Equal(t, model.RestoreSuccess, status.Status)
+	assert.InDelta(t, 1.0, status.CurrentRestore.Progress, 1e-9)
+}
+
 // TestRestoreManager_RestoreByTime_NamespaceFails checks that a namespace that fails to restore
 // fails the job and is named in its error, and that the other namespaces are still restored.
 func TestRestoreManager_RestoreByTime_NamespaceFails(t *testing.T) {

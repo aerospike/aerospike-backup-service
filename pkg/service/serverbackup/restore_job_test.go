@@ -397,6 +397,33 @@ func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 		job.Status().Counters)
 }
 
+// TestRestoreJob_Wait_Progress checks that the job reports its weight scaled by the server's
+// percentage while it runs, and its whole weight once it is complete, whatever the last
+// percentage was.
+func TestRestoreJob_Wait_Progress(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	job.weight = 0.5
+
+	gomock.InOrder(
+		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(
+			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, ProgressPct: 40}, nil),
+		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").DoAndReturn(
+			func(context.Context, string, string) (*infomodels.ResponseRestoreState, error) {
+				assert.InDelta(t, 0.2, job.Status().Progress, 1e-9)
+
+				return completeStatus, nil
+			}),
+	)
+
+	require.NoError(t, job.Wait(t.Context()))
+
+	assert.InDelta(t, 0.5, job.Status().Progress, 1e-9)
+}
+
 // TestRestoreJob_Wait_FailedWritesNotIgnored checks that the failed records of a job that did not
 // tolerate them are not counted as ignored.
 func TestRestoreJob_Wait_FailedWritesNotIgnored(t *testing.T) {

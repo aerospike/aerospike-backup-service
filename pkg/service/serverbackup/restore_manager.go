@@ -93,7 +93,7 @@ func (m *restoreManager) restoreBackup(
 
 	nsLogger := logger.With(slog.String("namespace", details.Namespace))
 
-	return m.restoreChain(ctx, client.InfoClient(), jobID, request.Policy, backups, nsLogger)
+	return m.restoreChain(ctx, client.InfoClient(), jobID, request.Policy, backups, 1, nsLogger)
 }
 
 // RestoreByTime starts, in the background, the restore of the routine's namespaces to the request's time.
@@ -155,11 +155,12 @@ func (m *restoreManager) restoreToTime(
 	)
 
 	// Every namespace is restored, even when another one fails: stopping the others would leave
-	// them partly restored.
+	// them partly restored. Each weighs the same in the job's progress, as in a server backup.
+	weight := 1 / float64(len(chains))
 	for namespace, chain := range chains {
 		wg.Go(func() {
 			nsLogger := logger.With(slog.String("namespace", namespace))
-			err := m.restoreInOrder(ctx, client.InfoClient(), jobID, request.Policy, chain.Backups(), nsLogger)
+			err := m.restoreInOrder(ctx, client.InfoClient(), jobID, request.Policy, chain.Backups(), weight, nsLogger)
 			if err == nil {
 				return
 			}
@@ -204,12 +205,15 @@ func firstJobLen(backups []model.BackupDetails) int {
 
 // restoreInOrder restores a namespace's chain with one server restore job after another, and stops
 // at the first that fails. A backup that is a job of its own applies none of the deletes it holds.
+// weight is the namespace's share of the restore job's progress, which its server jobs split
+// evenly.
 func (m *restoreManager) restoreInOrder(
 	ctx context.Context,
 	infoClient backup.ServerBackupInfo,
 	jobID model.RestoreJobID,
 	policy model.RestorePolicy,
 	backups []model.BackupDetails,
+	weight float64,
 	logger *slog.Logger,
 ) error {
 	first := firstJobLen(backups)
@@ -218,12 +222,14 @@ func (m *restoreManager) restoreInOrder(
 			slog.String("backup", backups[first].Key))
 	}
 
-	if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[:first], logger); err != nil {
+	jobWeight := weight / float64(1+len(backups)-first)
+
+	if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[:first], jobWeight, logger); err != nil {
 		return err
 	}
 
 	for i := first; i < len(backups); i++ {
-		if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[i:i+1], logger); err != nil {
+		if err := m.restoreChain(ctx, infoClient, jobID, policy, backups[i:i+1], jobWeight, logger); err != nil {
 			return fmt.Errorf("restored %d of the chain's backups, but not backup %s: %w", i, backups[i].Key, err)
 		}
 	}
@@ -232,19 +238,23 @@ func (m *restoreManager) restoreInOrder(
 }
 
 // restoreChain runs one server restore job that applies backups, the backups of one namespace
-// oldest first, and waits for it to end.
+// oldest first, and waits for it to end. weight is the server job's share of the restore job's
+// progress.
 func (m *restoreManager) restoreChain(
 	ctx context.Context,
 	infoClient backup.ServerBackupInfo,
 	jobID model.RestoreJobID,
 	policy model.RestorePolicy,
 	backups []model.BackupDetails,
+	weight float64,
 	logger *slog.Logger,
 ) error {
 	job, err := startRestore(ctx, infoClient, policy, backups, logger)
 	if err != nil {
 		return err
 	}
+
+	job.weight = weight
 
 	logger.Info("Server restore started", slog.String("serverJobId", job.serverJobID))
 	m.AddHandler(jobID, job)

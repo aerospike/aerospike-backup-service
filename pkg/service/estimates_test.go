@@ -104,19 +104,33 @@ func TestNewRunningJob(t *testing.T) {
 	finishTime := startTime.Add(time.Hour)
 	jobRunning := model.RestoreRunning
 
-	t.Run("zero total returns minimal job", func(t *testing.T) {
-		result := NewRestoreRunningJob(startTime, &finishTime, 0, 0, nil, jobRunning)
+	t.Run("progress without a total", func(t *testing.T) {
+		result := NewRestoreRunningJob(startTime, nil, 7, 0, 0.475, nil, jobRunning)
 
 		assert.Equal(t, startTime, result.StartTime)
-		assert.Equal(t, &finishTime, result.FinishTime)
-		assert.Zero(t, result.DoneRecords)
+		assert.Equal(t, uint64(7), result.DoneRecords)
 		assert.Zero(t, result.TotalRecords)
+		assert.InDelta(t, 0.475, result.Progress, 1e-9)
+		assert.True(t, result.EstimatedEndTime.After(startTime))
+	})
+
+	t.Run("success without a total", func(t *testing.T) {
+		result := NewRestoreRunningJob(startTime, &finishTime, 0, 0, 0, nil, model.RestoreSuccess)
+
+		assert.Equal(t, &finishTime, result.FinishTime)
+		assert.InDelta(t, 1.0, result.Progress, 1e-9)
 		assert.Nil(t, result.EstimatedEndTime)
+	})
+
+	t.Run("failure shows no progress", func(t *testing.T) {
+		result := NewRestoreRunningJob(startTime, &finishTime, 50, 100, 0.5, nil, model.RestoreFailure)
+
 		assert.Zero(t, result.Progress)
+		assert.Nil(t, result.EstimatedEndTime)
 	})
 
 	t.Run("zero progress", func(t *testing.T) {
-		result := NewRestoreRunningJob(startTime, nil, 0, 100, nil, jobRunning)
+		result := NewRestoreRunningJob(startTime, nil, 0, 100, 0, nil, jobRunning)
 
 		assert.Zero(t, result.DoneRecords)
 		assert.Zero(t, result.Progress)
@@ -125,7 +139,7 @@ func TestNewRunningJob(t *testing.T) {
 	})
 
 	t.Run("50 percent completion", func(t *testing.T) {
-		result := NewRestoreRunningJob(startTime, nil, 50, 100, nil, jobRunning)
+		result := NewRestoreRunningJob(startTime, nil, 50, 100, 0.5, nil, jobRunning)
 
 		assert.Equal(t, uint64(50), result.DoneRecords)
 		assert.Equal(t, uint64(100), result.TotalRecords)
@@ -134,7 +148,7 @@ func TestNewRunningJob(t *testing.T) {
 	})
 
 	t.Run("completed job", func(t *testing.T) {
-		result := NewRestoreRunningJob(startTime, &finishTime, 100, 100, nil, jobRunning)
+		result := NewRestoreRunningJob(startTime, &finishTime, 100, 100, 1, nil, jobRunning)
 
 		assert.Equal(t, uint64(100), result.DoneRecords)
 		assert.Equal(t, uint64(100), result.TotalRecords)
@@ -143,7 +157,7 @@ func TestNewRunningJob(t *testing.T) {
 	})
 
 	t.Run("exceed 100%", func(t *testing.T) {
-		result := NewRestoreRunningJob(startTime, nil, 110, 100, nil, jobRunning)
+		result := NewRestoreRunningJob(startTime, nil, 110, 100, 1.1, nil, jobRunning)
 
 		assert.Equal(t, uint64(110), result.DoneRecords)
 		assert.Equal(t, uint64(100), result.TotalRecords)
