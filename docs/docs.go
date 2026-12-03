@@ -3141,6 +3141,12 @@ const docTemplate = `{
             "description": "RestorePolicy represents a policy for the restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
@@ -3198,12 +3204,27 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
                     "default": 128,
                     "x-backup-mode": "scan",
                     "example": 32
+                },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
                 },
                 "mode": {
                     "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
@@ -4247,6 +4268,12 @@ const docTemplate = `{
             "description": "TimestampRestorePolicy represents a policy for the point-in-time restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
@@ -4295,12 +4322,27 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
                     "default": 128,
                     "x-backup-mode": "scan",
                     "example": 32
+                },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
                 },
                 "mode": {
                     "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",

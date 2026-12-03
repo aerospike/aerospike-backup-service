@@ -16,8 +16,9 @@ import (
 // on after the backup. A record is written only when its live generation is lower than the backup
 // copy's: a record updated after the backup keeps its live value, while a deleted record and one
 // deleted and written again get their backed-up values back. A record the backup does not hold
-// stays. The restore sets a retry policy, which the server accepts for a fuzzy restore, and its
-// status counts the records of the backup and, as fresher, those the generation check kept out.
+// stays. The restore sets a retry policy, max-inflight, ignore-record-error and
+// apply-metadata-last, which the server accepts for a fuzzy restore, and its status counts the
+// records of the backup and, as fresher, those the generation check kept out.
 func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoLive() {
 	e := s.setupEnv(s.serverBackupConfig, fuzzyBackups)
 	s.seedRecordsIn(s.client, serverNamespace, []int{10, 20, 30})
@@ -34,11 +35,15 @@ func (s *ServerBackupSuite) TestServerFuzzyRestoreIntoLive() {
 
 	status := s.restoreBackup(e, fullBackup.Key,
 		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{
-			Mode:        dto.RestoreModeFuzzy,
-			RetryPolicy: &dto.RetryPolicy{BaseTimeout: new(int64(200)), Multiplier: new(1.5), MaxRetries: new(2)},
+			Mode:              dto.RestoreModeFuzzy,
+			RetryPolicy:       &dto.RetryPolicy{BaseTimeout: new(int64(200)), Multiplier: new(1.5), MaxRetries: new(2)},
+			MaxInflight:       new(500),
+			IgnoreRecordError: new(true),
+			ApplyMetadataLast: new(true),
 		}})
 
 	s.Equal(dto.RestoreSuccess, status.Status)
+	s.Zero(status.IgnoredRecords)
 	// The server counts a record once per lane it reads it from (SERVER-1972): three or more.
 	s.GreaterOrEqual(status.ReadRecords, uint64(3))
 	// Record 0 is kept out at least once; the count also holds copies of a record already written.

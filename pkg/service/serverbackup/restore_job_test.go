@@ -146,6 +146,31 @@ func TestStartRestore_SkipsIndexesAndUDFs(t *testing.T) {
 	startAndWait(t, infoClient, policy, chainBackup(fullID))
 }
 
+// TestStartRestore_FuzzyOptions checks that the server gets the write options a fuzzy restore sets,
+// and none it leaves unset.
+func TestStartRestore_FuzzyOptions(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, request *infomodels.RequestRestore) (string, error) {
+			assert.Equal(t, 500, request.MaxInflight)
+			assert.Equal(t, new(true), request.IgnoreRecordError)
+			assert.Equal(t, new(false), request.ApplyMetadataLast)
+
+			return restoreJobID, nil
+		})
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(completeStatus, nil)
+
+	policy := fuzzyPolicy
+	policy.MaxInflight = new(500)
+	policy.IgnoreRecordError = new(true)
+	policy.ApplyMetadataLast = new(false)
+
+	startAndWait(t, infoClient, policy, chainBackup(fullID))
+}
+
 // TestStartRestore_Retry checks that the server gets the retry settings that the policy of a fuzzy
 // restore sets, and no others.
 func TestStartRestore_Retry(t *testing.T) {
@@ -358,6 +383,7 @@ func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
 			State: infomodels.RestoreStateComplete, NsState: infomodels.NamespaceStateNone,
 			Total: 20, Applied: 6, Filtered: 13, FilteredNotOurs: 10, GenerationSkipped: 2, Failed: 1,
+			IgnoreRecordError: true,
 		}, nil),
 	)
 
@@ -365,8 +391,27 @@ func TestRestoreJob_Wait_RecordsCounts(t *testing.T) {
 	require.NoError(t, job.Wait(t.Context()))
 
 	assert.Equal(t,
-		model.RestoreCounters{ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 1, FresherRecords: 2},
+		model.RestoreCounters{
+			ReadRecords: 10, InsertedRecords: 6, SkippedRecords: 1, FresherRecords: 2, IgnoredRecords: 1,
+		},
 		job.Status().Counters)
+}
+
+// TestRestoreJob_Wait_FailedWritesNotIgnored checks that the failed records of a job that did not
+// tolerate them are not counted as ignored.
+func TestRestoreJob_Wait_FailedWritesNotIgnored(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
+		State: infomodels.RestoreStateFailed, Total: 3, Applied: 2, Failed: 1,
+	}, nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	require.ErrorContains(t, job.Wait(t.Context()), "server restore job failed")
+
+	assert.Equal(t, model.RestoreCounters{ReadRecords: 3, InsertedRecords: 2}, job.Status().Counters)
 }
 
 // TestRestoreJob_Wait_EndedJobIsNotAborted checks that a job the server failed or aborted is not
