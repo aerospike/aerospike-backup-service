@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync/atomic"
 
@@ -100,8 +101,9 @@ type restoreJob struct {
 	skippedRecords  atomic.Uint64
 	fresherRecords  atomic.Uint64
 	ignoredRecords  atomic.Uint64
-	// The whole percent of the job that is done, as the server last reported it.
-	progressPct atomic.Uint64
+	// The share of the job that is done, from 0 to 1, as the server last reported it. It is kept
+	// as the bits of a float64, since there is no atomic float.
+	progress atomic.Uint64
 }
 
 var _ service.RestoreHandler = (*restoreJob)(nil)
@@ -121,7 +123,7 @@ func (j *restoreJob) Status() model.RestoreRun {
 			FresherRecords:  j.fresherRecords.Load(),
 			IgnoredRecords:  j.ignoredRecords.Load(),
 		},
-		Progress: j.weight * float64(j.progressPct.Load()) / 100,
+		Progress: j.weight * math.Float64frombits(j.progress.Load()),
 	}
 }
 
@@ -135,7 +137,7 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	j.insertedRecords.Store(status.Applied)
 	j.skippedRecords.Store(status.Filtered - status.FilteredNotOurs - status.GenerationSkipped)
 	j.fresherRecords.Store(status.GenerationSkipped)
-	j.progressPct.Store(uint64(status.ProgressPct))
+	j.progress.Store(math.Float64bits(status.ProgressPct / 100))
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
@@ -154,7 +156,7 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 	})
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
-		j.progressPct.Store(100)
+		j.progress.Store(math.Float64bits(1))
 
 		return nil
 	}
