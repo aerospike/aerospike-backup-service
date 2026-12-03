@@ -99,6 +99,23 @@ func TestValidateRestorePolicy(t *testing.T) {
 			wantErr: `restore policy sets retry-policy, which mode "strict" does not support`},
 		{name: "server mode fuzzy with a retry policy", backupMode: model.BackupModeServer,
 			policy: model.RestorePolicy{Mode: model.RestoreModeFuzzy, RetryPolicy: &model.RetryPolicy{}}},
+		{name: "server mode fuzzy with the write options", backupMode: model.BackupModeServer,
+			policy: model.RestorePolicy{Mode: model.RestoreModeFuzzy, MaxInflight: new(10),
+				IgnoreRecordError: new(true), ApplyMetadataLast: new(true)}},
+		{name: "server mode strict with max-inflight", backupMode: model.BackupModeServer,
+			policy:  model.RestorePolicy{Mode: model.RestoreModeStrict, MaxInflight: new(10)},
+			wantErr: `restore policy sets max-inflight, which mode "strict" does not support`},
+		{name: "server mode strict with ignore-record-error", backupMode: model.BackupModeServer,
+			policy:  model.RestorePolicy{Mode: model.RestoreModeStrict, IgnoreRecordError: new(false)},
+			wantErr: `restore policy sets ignore-record-error, which mode "strict" does not support`},
+		{name: "server mode strict with apply-metadata-last", backupMode: model.BackupModeServer,
+			policy:  model.RestorePolicy{Mode: model.RestoreModeStrict, ApplyMetadataLast: new(true)},
+			wantErr: `restore policy sets apply-metadata-last, which mode "strict" does not support`},
+		{name: "scan mode with the write options", backupMode: model.BackupModeScan,
+			policy: model.RestorePolicy{MaxInflight: new(10), IgnoreRecordError: new(true),
+				ApplyMetadataLast: new(true)},
+			wantErr: `restore policy sets max-inflight, ignore-record-error, apply-metadata-last, ` +
+				`which only backup-mode "server" supports`},
 	}
 
 	for _, tt := range tests {

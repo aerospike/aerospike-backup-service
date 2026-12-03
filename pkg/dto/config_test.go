@@ -160,6 +160,7 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 				policy.CompressionPolicy = &CompressionPolicy{Mode: CompressionModeZSTD, Level: new(int32(1))}
 				policy.NoRecords = new(true)
 				policy.Compact = new(true)
+				policy.Sealed = new(true)
 				policy.FileLimit = new(1)
 				policy.MaxConcurrentNodes = new(1)
 				policy.RetryPolicy = &RetryPolicy{}
@@ -168,7 +169,7 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 				policy.UseCompression = new(true)
 			},
 			wantErr: `invalid value validation error: policy 'policy1' sets bandwidth, encryption, compression, ` +
-				`no-records, compact, file-limit, max-concurrent-nodes, retry-policy, socket-timeout, ` +
+				`no-records, compact, sealed, file-limit, max-concurrent-nodes, retry-policy, socket-timeout, ` +
 				`total-timeout, use-scan-compression, ` +
 				`which backup-mode "server" does not support`,
 		},

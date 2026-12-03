@@ -14,7 +14,7 @@ type BaseRestorePolicy struct {
 	// server, and not allowed otherwise.
 	// * strict: the namespace is taken from clients, cleared and loaded from the backups, so it
 	//   holds exactly the backed-up data. Every record the namespace held is deleted. It restores
-	//   strict backups only.
+	//   strict backups only, and by path only a full backup.
 	// * fuzzy: the backed-up records are written into the live namespace, which clients keep
 	//   using, as a scan restore writes them by default. A record the namespace also holds is
 	//   updated only when its generation is lower than the backup copy's, and its bins the backup
@@ -85,6 +85,17 @@ type BaseRestorePolicy struct {
 	// If nil, the default policy is used (5 retries, starting with a two-second delay that doubles between attempts).
 	// Rejected for server-side backup in strict mode.
 	RetryPolicy *RetryPolicy `yaml:"retry-policy,omitempty" json:"retry-policy,omitempty"`
+	// The maximum number of outstanding writes on each node, from 1 to 100000.
+	// If nil, the server default applies.
+	// Only for a server-side restore in fuzzy mode.
+	MaxInflight *int `yaml:"max-inflight,omitempty" json:"max-inflight,omitempty" example:"1000" minimum:"1" maximum:"100000" extensions:"x-nullable,x-backup-mode=server"`
+	// Continue the restore when a record fails to write. The failed records are counted
+	// as `ignored-records`.
+	// Only for a server-side restore in fuzzy mode.
+	IgnoreRecordError *bool `yaml:"ignore-record-error,omitempty" json:"ignore-record-error,omitempty" extensions:"x-nullable,x-backup-mode=server"`
+	// Create the secondary indexes and UDF modules after the records instead of before.
+	// Only for a server-side restore in fuzzy mode.
+	ApplyMetadataLast *bool `yaml:"apply-metadata-last,omitempty" json:"apply-metadata-last,omitempty" extensions:"x-nullable,x-backup-mode=server"`
 	// Amount of extra time-to-live to add to records that have expirable void-times.
 	// Must be set in seconds.
 	ExtraTTL *int64 `yaml:"extra-ttl" json:"extra-ttl,omitempty" example:"86400" default:"0"`
@@ -104,6 +115,30 @@ type RestorePolicy struct {
 // @Description TimestampRestorePolicy represents a policy for the point-in-time restore operation.
 type TimestampRestorePolicy struct {
 	BaseRestorePolicy
+}
+
+// maxInflightLimit is the highest max-inflight the server accepts.
+const maxInflightLimit = 100000
+
+// validateWriteLimits checks the options that limit the restore's writes.
+func (p *BaseRestorePolicy) validateWriteLimits() error {
+	if p.MaxAsyncBatches != nil && *p.MaxAsyncBatches <= 0 {
+		return errValidationNonPositive("max-async-batches", *p.MaxAsyncBatches)
+	}
+	if p.BatchSize != nil && *p.BatchSize <= 0 {
+		return errValidationNonPositive("batch-size", *p.BatchSize)
+	}
+	if p.Tps != nil && *p.Tps <= 0 {
+		return errValidationNonPositive("tps", *p.Tps)
+	}
+	if p.MaxInflight != nil && *p.MaxInflight <= 0 {
+		return errValidationNonPositive("max-inflight", *p.MaxInflight)
+	}
+	if p.MaxInflight != nil && *p.MaxInflight > maxInflightLimit {
+		return errValidationExceed("max-inflight", *p.MaxInflight, maxInflightLimit)
+	}
+
+	return nil
 }
 
 // Validate validates the base restore policy.
@@ -128,14 +163,8 @@ func (p *BaseRestorePolicy) Validate() error {
 	if p.SocketTimeout != nil && *p.SocketTimeout < 0 {
 		return errValidationNegative("socket-timeout", *p.SocketTimeout)
 	}
-	if p.MaxAsyncBatches != nil && *p.MaxAsyncBatches <= 0 {
-		return errValidationNonPositive("max-async-batches", *p.MaxAsyncBatches)
-	}
-	if p.BatchSize != nil && *p.BatchSize <= 0 {
-		return errValidationNonPositive("batch-size", *p.BatchSize)
-	}
-	if p.Tps != nil && *p.Tps <= 0 {
-		return errValidationNonPositive("tps", *p.Tps)
+	if err := p.validateWriteLimits(); err != nil {
+		return err
 	}
 
 	if err := p.validateExistingRecordPolicy(); err != nil {
@@ -227,6 +256,9 @@ func (p *BaseRestorePolicy) ToModel() *model.RestorePolicy {
 		Tps:                p.Tps,
 		EncryptionPolicy:   p.EncryptionPolicy.ToModel(),
 		RetryPolicy:        p.RetryPolicy.ToModel(),
+		MaxInflight:        p.MaxInflight,
+		IgnoreRecordError:  p.IgnoreRecordError,
+		ApplyMetadataLast:  p.ApplyMetadataLast,
 		ExtraTTL:           p.ExtraTTL,
 	}
 }

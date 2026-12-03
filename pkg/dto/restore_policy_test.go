@@ -96,6 +96,25 @@ func TestRestorePolicy_InvalidMaxAsyncBatches(t *testing.T) {
 	assert.Contains(t, err.Error(), "should be positive number")
 }
 
+func TestRestorePolicy_MaxInflightRange(t *testing.T) {
+	for _, tt := range []struct {
+		value   int
+		wantErr string
+	}{
+		{value: 1}, {value: 100000},
+		{value: 0, wantErr: "should be positive number"},
+		{value: 100001, wantErr: "Should not exceed 100000"},
+	} {
+		err := (&RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{MaxInflight: new(tt.value)}}).Validate()
+		if tt.wantErr == "" {
+			require.NoError(t, err)
+			continue
+		}
+		require.ErrorContains(t, err, "max-inflight")
+		require.ErrorContains(t, err, tt.wantErr)
+	}
+}
+
 func TestRestorePolicy_InvalidBatchSize(t *testing.T) {
 	policy := &RestorePolicy{
 		BaseRestorePolicy: BaseRestorePolicy{

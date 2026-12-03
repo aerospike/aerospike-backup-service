@@ -215,6 +215,7 @@ func (c *Config) validateServerMode() error {
 			option{"compression", compresses(policy.CompressionPolicy.ToModel())},
 			option{"no-records", ptr.ValueOrZero(policy.NoRecords)},
 			option{"compact", ptr.ValueOrZero(policy.Compact)},
+			option{"sealed", ptr.ValueOrZero(policy.Sealed)},
 			option{"file-limit", policy.FileLimit != nil},
 			option{"max-concurrent-nodes", policy.MaxConcurrentNodes != nil},
 			option{"retry-policy", policy.RetryPolicy != nil},
