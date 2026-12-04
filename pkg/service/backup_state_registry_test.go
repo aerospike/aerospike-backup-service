@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -198,27 +199,39 @@ func TestFinishIncremental(t *testing.T) {
 	assert.Equal(t, now, *stat.LastRunTime.IncrementalBackupTime())
 }
 
-func TestCanceledHistoryScanKeepsPreviousLastRun(t *testing.T) {
-	ctrl := gomock.NewController(t)
-
-	previous := model.NewFullBackupTime(time.Now())
-	historyMgr := NewMockHistoryManager(ctrl)
-	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(nil, context.Canceled).Times(1)
-
-	registry := newTestBackupStateRegistry(historyMgr, nil)
-	routine := &model.BackupRoutine{
-		Name:         routineName,
-		IntervalCron: "@daily",
-		Timezone:     model.NewServiceLocation("", nil),
+func TestFailedHistoryScanKeepsPreviousLastRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		scanErr error
+	}{
+		{name: "read error", scanErr: errors.New("storage is down")},
+		{name: "canceled", scanErr: context.Canceled},
 	}
-	registry.getTracker(routineName).setLastRun(previous)
-	registry.getTracker(routineName).markScanDone()
 
-	err := registry.scanSingleRoutineHistory(t.Context(), routine)
-	require.ErrorIs(t, err, context.Canceled)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
 
-	stat := registry.GetRoutineState(routine)
-	assert.Equal(t, previous, stat.LastRunTime)
+			previous := model.NewFullBackupTime(time.Now())
+			historyMgr := NewMockHistoryManager(ctrl)
+			historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(nil, tt.scanErr).Times(1)
+
+			registry := newTestBackupStateRegistry(historyMgr, nil)
+			routine := &model.BackupRoutine{
+				Name:         routineName,
+				IntervalCron: "@daily",
+				Timezone:     model.NewServiceLocation("", nil),
+			}
+			registry.getTracker(routineName).setLastRun(previous)
+			registry.getTracker(routineName).markScanDone()
+
+			err := registry.scanSingleRoutineHistory(t.Context(), routine)
+			require.ErrorIs(t, err, tt.scanErr)
+
+			stat := registry.GetRoutineState(routine)
+			assert.Equal(t, previous, stat.LastRunTime)
+		})
+	}
 }
 
 func TestGetAllCurrentStats(t *testing.T) {

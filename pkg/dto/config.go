@@ -170,8 +170,8 @@ func (c *Config) validateScanMode() error {
 }
 
 // validateServerMode checks that in the server backup mode every routine backs up to S3 storage,
-// the only storage the server writes to, and that no routine, policy or S3 storage sets an option
-// the server has no equivalent for.
+// the only storage the server writes to, and that no routine, cluster, policy or S3 storage sets
+// an option the server has no equivalent for.
 func (c *Config) validateServerMode() error {
 	for name, routine := range c.BackupRoutines {
 		if storage, ok := c.Storage[routine.Storage]; ok && storage.S3Storage == nil {
@@ -189,6 +189,10 @@ func (c *Config) validateServerMode() error {
 		if err := validateServerChain(routine, policy); err != nil {
 			return fmt.Errorf("backup routine '%s' validation error: %w", name, err)
 		}
+	}
+
+	if err := c.validateServerClusters(); err != nil {
+		return err
 	}
 
 	// The server writes the backups, so only the S3 options it receives apply. ABS's own S3 client
@@ -227,6 +231,21 @@ func (c *Config) validateServerMode() error {
 		}
 		if err := validateServerRate(policy); err != nil {
 			return fmt.Errorf("policy '%s' validation error: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
+// validateServerClusters rejects the cluster options that steer ABS's own scans: in the server
+// backup mode the server reads the records, so they have no effect.
+func (c *Config) validateServerClusters() error {
+	for name, cluster := range c.AerospikeClusters {
+		if err := rejectOptions(fmt.Sprintf("cluster '%s'", name), unsupportedInServerMode,
+			option{"max-parallel-scans", cluster.MaxParallelScans != nil},
+			option{"prefer-racks", len(cluster.PreferRacks) > 0},
+		); err != nil {
+			return err
 		}
 	}
 

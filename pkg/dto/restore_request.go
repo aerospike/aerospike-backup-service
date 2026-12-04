@@ -100,7 +100,8 @@ func (r *RestoreTimestampRequest) Validate() error {
 		return errValidationEmptyField("routine")
 	}
 
-	return nil
+	// The routine names a folder under the storage path, so it must stay a single segment.
+	return validateRoutineName(r.Routine)
 }
 
 func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreTimestampRequest, error) {

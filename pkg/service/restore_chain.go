@@ -170,6 +170,17 @@ func splitByNamespace(backups []model.BackupDetails) map[string][]model.BackupDe
 	return backupsByNamespace
 }
 
+// LogSkippedNamespaces warns about every namespace that has backups but no chain, so a restore
+// that leaves a namespace out says so.
+func LogSkippedNamespaces(backups []model.BackupDetails, chains map[string]RestoreChain, logger *slog.Logger) {
+	for ns := range splitByNamespace(backups) {
+		if _, restored := chains[ns]; !restored {
+			logger.Warn("Namespace is not restored: it has no full backup up to the restore time",
+				slog.String("namespace", ns))
+		}
+	}
+}
+
 // LogChainGaps warns about every gap between a full backup and the incremental backups after it.
 func LogChainGaps(chains map[string]RestoreChain, logger *slog.Logger) {
 	for ns, chain := range chains {
