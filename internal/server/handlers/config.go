@@ -41,10 +41,10 @@ func (s *Service) UpdateConfig(w http.ResponseWriter, r *http.Request) {
 	// The whole backup configuration is replaced, so every routine is rescheduled, and the
 	// replaced ones are named too: a routine the new configuration drops is unscheduled.
 	err := s.changeBackupConfig(r.Context(), func(config *dto.Config) ([]string, error) {
-		replaced := slices.Collect(maps.Keys(config.BackupRoutines))
+		replaced := config.RoutineNames()
 		*config = *newConfig
 
-		return slices.AppendSeq(replaced, maps.Keys(newConfig.BackupRoutines)), nil
+		return append(replaced, newConfig.RoutineNames()...), nil
 	})
 	if err != nil {
 		httpError(w, err)

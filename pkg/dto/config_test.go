@@ -14,7 +14,7 @@ import (
 func validConfig() *Config {
 	return &Config{
 		ServiceConfig: ServiceConfig{},
-		BackupRoutines: map[string]*BackupRoutine{
+		BackupRoutines: map[RoutineName]*BackupRoutine{
 			"routine1": {
 				SourceCluster: "cluster1",
 				BackupPolicy:  "policy1",

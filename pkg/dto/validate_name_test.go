@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func validNameConfig(routineName string, namespaces []NamespaceName) *Config {
+func validNameConfig(routineName RoutineName, namespaces []NamespaceName) *Config {
 	return &Config{
 		AerospikeClusters: map[string]*AerospikeCluster{
 			"c": {SeedNodes: []SeedNode{{HostName: "localhost", Port: 3000}}},
@@ -16,7 +16,7 @@ func validNameConfig(routineName string, namespaces []NamespaceName) *Config {
 		Storage: map[string]*Storage{
 			"s": {LocalStorage: &LocalStorage{Path: "/var/backups"}},
 		},
-		BackupRoutines: map[string]*BackupRoutine{
+		BackupRoutines: map[RoutineName]*BackupRoutine{
 			routineName: {
 				SourceCluster: "c",
 				Storage:       "s",
@@ -83,13 +83,14 @@ func TestValidateEntityName(t *testing.T) {
 
 // A routine's name also goes into the info commands of server-side backup, so it is rejected in
 // either backup mode when an info command cannot carry it.
-func TestValidateRoutineName(t *testing.T) {
+func TestRoutineName_Validate(t *testing.T) {
 	tests := []struct {
 		name        string
 		value       string
 		expectError string
 	}{
 		{name: "plain", value: "daily-backup"},
+		{name: "empty", value: "", expectError: `"routine name" required`},
 		{name: "semicolon", value: "a;b", expectError: `must not contain ";", "|", a line break or a NUL byte`},
 		{name: "pipe", value: "daily|eu", expectError: `must not contain ";", "|", a line break or a NUL byte`},
 		{name: "newline", value: "a\nb", expectError: `must not contain ";", "|", a line break or a NUL byte`},
@@ -99,7 +100,7 @@ func TestValidateRoutineName(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateRoutineName(tt.value)
+			err := RoutineName(tt.value).Validate()
 			if tt.expectError == "" {
 				require.NoError(t, err)
 				return

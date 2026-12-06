@@ -738,7 +738,7 @@ func TestNewRestoreTimestampRequestFromReader(t *testing.T) {
 	req, err := NewFromReader[RestoreTimestampRequest](strings.NewReader(jsonReq), decoder.JSON)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1739538000000), req.Time)
-	assert.Equal(t, "daily", req.Routine)
+	assert.Equal(t, RoutineName("daily"), req.Routine)
 }
 
 func TestNewRestoreTimestampRequestFromReader_InvalidJSON(t *testing.T) {
