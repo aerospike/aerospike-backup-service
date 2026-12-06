@@ -229,8 +229,6 @@ func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, rout
 		return r.history.FindLastRun(ctxWithCancel, routine)
 	})
 	if err != nil {
-		// The last known value stays: a failed read says nothing about the backups in storage,
-		// and "no backup" would hold back every incremental until the next full backup.
 		if errors.Is(err, context.Canceled) {
 			return err
 		}
