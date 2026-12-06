@@ -36,7 +36,7 @@ type RestoreTimestampRequest struct {
 	// Required epoch time (in millis) for recovery. The closest backup before the timestamp will be applied.
 	Time int64 `json:"time" format:"int64" example:"1739538000000" validate:"required" minimum:"1000000000000"`
 	// The backup routine name.
-	Routine string `json:"routine" example:"daily" validate:"required"`
+	Routine RoutineName `json:"routine" example:"daily" validate:"required"`
 	// Disable reverse order of incremental backups optimisation.
 	DisableReordering bool `json:"disable-reordering,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 }
@@ -101,7 +101,7 @@ func (r *RestoreTimestampRequest) Validate() error {
 	}
 
 	// The routine names a folder under the storage path, so it must stay a single segment.
-	return validateRoutineName(r.Routine)
+	return r.Routine.Validate()
 }
 
 func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreTimestampRequest, error) {
@@ -114,7 +114,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 	// that does not resolve is a validation failure and not the model's not found: passing that
 	// error on would report a restore of a mistyped routine as a missing endpoint. The lookup only
 	// answers whether the routine is available to fall back on below.
-	routine, routineErr := config.Routine(r.Routine)
+	routine, routineErr := config.Routine(string(r.Routine))
 
 	var cluster *model.AerospikeCluster
 	if !r.DestinationClusterConfig.IsEmpty() {
@@ -124,7 +124,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 		}
 	} else {
 		if routineErr != nil {
-			return nil, errValidationNotFound("routine", r.Routine)
+			return nil, errValidationNotFound("routine", string(r.Routine))
 		}
 		cluster = routine.SourceCluster
 	}
@@ -137,7 +137,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 		}
 	} else {
 		if routineErr != nil {
-			return nil, errValidationNotFound("routine", r.Routine)
+			return nil, errValidationNotFound("routine", string(r.Routine))
 		}
 		storage = routine.Storage
 	}
@@ -165,7 +165,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 		Policy:             *policy,
 		SecretAgent:        secretAgent,
 		Time:               time.UnixMilli(r.Time),
-		RoutineName:        r.Routine,
+		RoutineName:        string(r.Routine),
 		Storage:            storage,
 		DisableReordering:  r.DisableReordering,
 	}, nil
