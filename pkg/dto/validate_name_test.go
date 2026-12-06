@@ -90,6 +90,7 @@ func TestRoutineName_Validate(t *testing.T) {
 		expectError string
 	}{
 		{name: "plain", value: "daily-backup"},
+		{name: "empty", value: "", expectError: `"routine name" required`},
 		{name: "semicolon", value: "a;b", expectError: `must not contain ";", "|", a line break or a NUL byte`},
 		{name: "pipe", value: "daily|eu", expectError: `must not contain ";", "|", a line break or a NUL byte`},
 		{name: "newline", value: "a\nb", expectError: `must not contain ";", "|", a line break or a NUL byte`},

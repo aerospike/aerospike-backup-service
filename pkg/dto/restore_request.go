@@ -96,9 +96,6 @@ func (r *RestoreTimestampRequest) Validate() error {
 	if r.Time < 1_000_000_000_000 { // 13 digits for unix timestamp
 		return fmt.Errorf("%w: restore timestamp must be in milliseconds", errValidation)
 	}
-	if r.Routine == "" {
-		return errValidationEmptyField("routine")
-	}
 
 	// The routine names a folder under the storage path, so it must stay a single segment.
 	return r.Routine.Validate()
