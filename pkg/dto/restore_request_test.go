@@ -362,6 +362,30 @@ func TestRestoreTimestampRequest_Validate(t *testing.T) {
 			err: errEmpty,
 		},
 		{
+			name: "routine with a path",
+			request: RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{
+					Cluster: validCluster,
+				},
+				Policy:  validPolicy,
+				Time:    1739538000000,
+				Routine: "x/../daily",
+			},
+			err: errInvalidValue,
+		},
+		{
+			name: "routine that is the parent folder",
+			request: RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{
+					Cluster: validCluster,
+				},
+				Policy:  validPolicy,
+				Time:    1739538000000,
+				Routine: "..",
+			},
+			err: errInvalidValue,
+		},
+		{
 			name: "missing cluster",
 			request: RestoreTimestampRequest{
 				Time:    1739538000000,

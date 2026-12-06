@@ -1,7 +1,9 @@
 package service
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -108,6 +110,20 @@ func TestRestoreChains_NoFullBackup(t *testing.T) {
 
 	require.EqualError(t, err, "no full backups found")
 	assert.Nil(t, chains)
+}
+
+func TestLogSkippedNamespaces(t *testing.T) {
+	t.Parallel()
+
+	backups := []model.BackupDetails{backupAt("ns1", 1000, 0), backupAt("ns2", 2000, 1000)}
+	chains, err := RestoreChains(backups, time.UnixMilli(5000))
+	require.NoError(t, err)
+
+	var logs bytes.Buffer
+	LogSkippedNamespaces(backups, chains, slog.New(slog.NewTextHandler(&logs, nil)))
+
+	assert.Contains(t, logs.String(), "namespace=ns2")
+	assert.NotContains(t, logs.String(), "namespace=ns1")
 }
 
 func TestFindRestoreChains_Fails(t *testing.T) {

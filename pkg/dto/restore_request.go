@@ -100,7 +100,9 @@ func (r *RestoreTimestampRequest) Validate() error {
 		return errValidationEmptyField("routine")
 	}
 
-	return nil
+	// The routine names a folder under the storage path, and server restore sends that folder in
+	// info commands, so it must be a name a configured routine could have.
+	return validateRoutineName(r.Routine)
 }
 
 func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreTimestampRequest, error) {

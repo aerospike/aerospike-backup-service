@@ -140,6 +140,7 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
+	service.LogSkippedNamespaces(backups, chains, logger)
 	service.LogChainGaps(chains, logger)
 
 	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
