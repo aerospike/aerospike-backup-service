@@ -27,12 +27,12 @@ type AerospikeCluster struct {
 	// Specifies the maximum number of parallel scans allowed across the cluster.
 	// This property helps reduce the load on the cluster and is shared among all backups using the cluster.
 	// Default: unlimited.
-	MaxParallelScans *int `yaml:"max-parallel-scans,omitempty" json:"max-parallel-scans,omitempty" example:"100" extensions:"x-nullable"`
+	MaxParallelScans *int `yaml:"max-parallel-scans,omitempty" json:"max-parallel-scans,omitempty" example:"100" extensions:"x-nullable,x-backup-mode=scan"`
 	// The list of acceptable racks in order of preference.
 	// Nodes in prefer-racks[0] are chosen first.
 	// If a node is not found in prefer-racks[0], then nodes in prefer-racks[1] are searched, and so on.
 	// Mutually exclusive with the routine's rack-list, node-list and partition-list properties.
-	PreferRacks []int `yaml:"prefer-racks,omitempty" json:"prefer-racks,omitempty" extensions:"x-nullable"`
+	PreferRacks []int `yaml:"prefer-racks,omitempty" json:"prefer-racks,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
 }
 
 // Validate validates the Aerospike cluster entity.

@@ -370,8 +370,8 @@ time, so records changed while a namespace was being retried are in the next inc
 Yes, multiple backup routines can run in parallel. Furthermore, it is possible to back up different namespaces from the
 same cluster using separate routines with different schedules, all running simultaneously.
 
-To manage resource utilization, you can configure the `cluster.max-parallel-scans` property to limit the number of read
-threads operating on a single cluster.
+To manage resource utilization in the scan backup mode, you can configure the `cluster.max-parallel-scans` property to
+limit the number of read threads operating on a single cluster.
 
 ### How does the backup service identify what data to back up during incremental backups?
 

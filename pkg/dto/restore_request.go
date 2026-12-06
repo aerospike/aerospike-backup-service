@@ -100,7 +100,8 @@ func (r *RestoreTimestampRequest) Validate() error {
 		return errValidationEmptyField("routine")
 	}
 
-	// The routine names a folder under the storage path, so it must stay a single segment.
+	// The routine names a folder under the storage path, and server restore sends that folder in
+	// info commands, so it must be a name a configured routine could have.
 	return validateRoutineName(r.Routine)
 }
 
