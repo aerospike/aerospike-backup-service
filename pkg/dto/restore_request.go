@@ -97,7 +97,8 @@ func (r *RestoreTimestampRequest) Validate() error {
 		return fmt.Errorf("%w: restore timestamp must be in milliseconds", errValidation)
 	}
 
-	// The routine names a folder under the storage path, so it must stay a single segment.
+	// The routine names a folder under the storage path, and server restore sends that folder in
+	// info commands, so it must be a name a configured routine could have.
 	return r.Routine.Validate()
 }
 
