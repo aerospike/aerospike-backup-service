@@ -194,7 +194,7 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 
 		request := pathRestoreRequest(backup.Key,
 			&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
-		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), serverJobTimeout)
+		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), serverRefusalTimeout)
 		s.Equal(dto.RestoreFailure, job.Status)
 		s.Contains(job.Error, "'"+undo+"'")
 

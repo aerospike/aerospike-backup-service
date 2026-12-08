@@ -68,6 +68,12 @@ const (
 	otherNamespace = "baz"
 	// serverJobTimeout bounds how long a server backup or restore job may take.
 	serverJobTimeout = 2 * time.Minute
+	// serverRefusalTimeout bounds a restore the server refuses: ABS retries the refusal for
+	// about two minutes before it reports it.
+	serverRefusalTimeout = 3 * time.Minute
+	// serverInfoTimeout bounds the tests' info commands, truncates included. The node can take
+	// seconds to answer one that changes SMD, such as a truncate undo right after a backup.
+	serverInfoTimeout = 10 * time.Second
 	// truncatePollInterval is how often emptyNamespace asks whether a truncate, which takes
 	// milliseconds, has ended.
 	truncatePollInterval = 20 * time.Millisecond
@@ -320,6 +326,7 @@ func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.S
 	client, err := as.NewClient(host, int(port.Num()))
 	s.Require().NoError(err)
 	s.T().Cleanup(client.Close)
+	client.DefaultInfoPolicy.Timeout = serverInfoTimeout
 
 	return dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
 }
@@ -637,7 +644,7 @@ func (s *ServerBuildSuite) info(command string) string {
 	node, err := s.client.Cluster().GetRandomNode()
 	s.Require().NoError(err)
 
-	response, err := node.RequestInfo(as.NewInfoPolicy(), command)
+	response, err := node.RequestInfo(s.client.DefaultInfoPolicy, command)
 	s.Require().NoError(err)
 
 	return response[command]
