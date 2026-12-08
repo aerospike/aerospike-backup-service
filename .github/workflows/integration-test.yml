@@ -22,7 +22,7 @@ on:
         default: backup-restore2
       shards:
         description: Processes the tests are split over
-        default: '6'
+        default: '8'
 
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
   integration-test:
     name: Integration test
     runs-on: ubuntu-latest
-    # A run takes about 7 minutes.
+    # A run takes about 6 minutes.
     timeout-minutes: 20
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -119,9 +119,9 @@ jobs:
           echo "ABS_IT_FEATURES_CONF=$RUNNER_TEMP/features.conf" >> "$GITHUB_ENV"
 
       - name: Integration test
-        # The slowest tests take about 3 minutes, so more than 6 shards do not end sooner, and
-        # from 12 the 4-CPU runner slows the server enough to fail its timing-sensitive tests.
-        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '6' }} INTEGRATION_TIMEOUT=15m
+        # 8 shards leave room for more tests: from 12, the 4-CPU runner slows the server enough
+        # to fail its timing-sensitive tests.
+        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '8' }} INTEGRATION_TIMEOUT=15m
 
       # The logs hold the server's own log lines, so they are kept a day, and only to read a failure.
       - name: Upload the shard logs
