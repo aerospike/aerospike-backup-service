@@ -121,27 +121,10 @@ func (m *restoreManager) restoreToTime(
 	unlock := readLockRoutine(m.routineStorage, request.RoutineName, logger)
 	defer unlock()
 
-	// Restore reads no counts, so the chains are built from one listing of the routine's backups.
-	backups, err := m.catalog.AllBackups(ctx, request.Storage, request.RoutineName)
-	if err != nil {
-		return fmt.Errorf("failed to read the backups of routine %s: %w", request.RoutineName, err)
-	}
-
-	chains, err := service.RestoreChains(backups, request.Time)
+	chains, err := m.chainsToRestore(ctx, request, logger)
 	if err != nil {
 		return err
 	}
-
-	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
-		return err
-	}
-
-	if err := checkFirstJobs(chains); err != nil {
-		return err
-	}
-
-	service.LogSkippedNamespaces(backups, chains, logger)
-	service.LogChainGaps(chains, logger)
 
 	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
 	if err != nil {
@@ -149,19 +132,63 @@ func (m *restoreManager) restoreToTime(
 	}
 	defer m.clientManager.Close(client)
 
+	return m.restoreNamespaces(ctx, client.InfoClient(), jobID, request, chains, logger)
+}
+
+// chainsToRestore returns the chain of backups to restore for each of the routine's namespaces,
+// once they pass every check that is made before any server job starts.
+func (m *restoreManager) chainsToRestore(
+	ctx context.Context,
+	request *model.RestoreTimestampRequest,
+	logger *slog.Logger,
+) (map[string]service.RestoreChain, error) {
+	// Restore reads no counts, so the chains are built from one listing of the routine's backups.
+	backups, err := m.catalog.AllBackups(ctx, request.Storage, request.RoutineName)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the backups of routine %s: %w", request.RoutineName, err)
+	}
+
+	chains, err := service.RestoreChains(backups, request.Time)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.validator.ValidateTimestamp(request, service.AllBackups(chains)); err != nil {
+		return nil, err
+	}
+
+	if err := checkFirstJobs(chains); err != nil {
+		return nil, err
+	}
+
+	service.LogSkippedNamespaces(backups, chains, logger)
+	service.LogChainGaps(chains, logger)
+
+	return chains, nil
+}
+
+// restoreNamespaces restores the chains, one namespace each, at the same time. Every namespace is
+// restored, even when another one fails: stopping the others would leave them partly restored.
+// Each weighs the same in the job's progress, as in a server backup.
+func (m *restoreManager) restoreNamespaces(
+	ctx context.Context,
+	infoClient backup.ServerBackupInfo,
+	jobID model.RestoreJobID,
+	request *model.RestoreTimestampRequest,
+	chains map[string]service.RestoreChain,
+	logger *slog.Logger,
+) error {
 	var (
 		wg   sync.WaitGroup
 		mu   sync.Mutex
 		errs error
 	)
 
-	// Every namespace is restored, even when another one fails: stopping the others would leave
-	// them partly restored. Each weighs the same in the job's progress, as in a server backup.
 	weight := 1 / float64(len(chains))
 	for namespace, chain := range chains {
 		wg.Go(func() {
 			nsLogger := logger.With(slog.String("namespace", namespace))
-			err := m.restoreInOrder(ctx, client.InfoClient(), jobID, request.Policy, chain.Backups(), weight, nsLogger)
+			err := m.restoreInOrder(ctx, infoClient, jobID, request.Policy, chain.Backups(), weight, nsLogger)
 			if err == nil {
 				return
 			}
