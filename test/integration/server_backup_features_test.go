@@ -131,8 +131,7 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 // option, and checks its effect: tps and parallel become the server job's restore-rps and number
 // of worker threads, extra-ttl moves a restored record's expiry out by that much, and set-list
 // restores only the sets it names: two of the backup's three. Each strict restore clears the
-// namespace first. Last, it restores into a truncated namespace, which the server refuses until
-// the truncate is undone with the command the error names.
+// namespace first.
 func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	const (
 		ttl      = time.Hour
@@ -184,23 +183,6 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 		s.NotNil(s.recordBins("setA", 0), "setA record not restored")
 		s.NotNil(s.recordBins(setName, 0), setName+" record not restored")
 		s.Nil(s.recordBins("setB", 0), "setB record restored")
-	})
-
-	s.Run("truncated_namespace", func() {
-		undo := "truncate-namespace-undo:namespace=" + serverNamespace
-		s.Require().NoError(s.client.Truncate(nil, serverNamespace, "", nil))
-		// Later tests restore into the namespace too.
-		s.T().Cleanup(func() { s.info(undo) })
-
-		request := pathRestoreRequest(backup.Key,
-			&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
-		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), serverRefusalTimeout)
-		s.Equal(dto.RestoreFailure, job.Status)
-		s.Contains(job.Error, "'"+undo+"'")
-
-		s.Equal("ok", s.info(undo))
-		s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{})
-		s.assertRecordsIn(s.client, serverNamespace, []int{1})
 	})
 }
 

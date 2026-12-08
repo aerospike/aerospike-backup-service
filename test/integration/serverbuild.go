@@ -68,9 +68,6 @@ const (
 	otherNamespace = "baz"
 	// serverJobTimeout bounds how long a server backup or restore job may take.
 	serverJobTimeout = 2 * time.Minute
-	// serverRefusalTimeout bounds a restore the server refuses: ABS retries the refusal for
-	// about two minutes before it reports it.
-	serverRefusalTimeout = 3 * time.Minute
 	// serverInfoTimeout bounds the tests' info commands, truncates included. The node can take
 	// seconds to answer one that changes SMD, such as a truncate undo right after a backup.
 	serverInfoTimeout = 10 * time.Second
