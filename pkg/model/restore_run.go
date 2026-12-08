@@ -9,6 +9,9 @@ type RestoreRun struct {
 	// Metrics is the client-side throughput of a run in progress. It is nil when the backup mode
 	// measures none, and when the run has finished.
 	Metrics *models.Metrics
+	// Progress is the share of the whole restore job this run has done, from 0 to 1. It is zero
+	// when the backup mode measures the progress by the record counts.
+	Progress float64
 }
 
 // RestoreCounters counts what a restore has read and written.

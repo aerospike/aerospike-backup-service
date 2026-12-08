@@ -42,35 +42,29 @@ func currentBackupStatus(handler RoutineBackupHandler) *model.RunningJob {
 	return job
 }
 
-// NewRestoreRunningJob creates a RunningJob for a restore, with its percentage and estimated end
-// time.
+// NewRestoreRunningJob creates a RunningJob for a restore that has got as far as progress, from 0
+// to 1, with its percentage and estimated end time. total is zero for a mode that knows no total.
 func NewRestoreRunningJob(
 	startTime time.Time,
 	finishTime *time.Time,
 	done, total uint64,
+	progress float64,
 	metrics *models.Metrics,
 	jobStatus model.RestoreState,
 ) *model.RunningJob {
-	if total == 0 { // an empty restore, with nothing to measure the progress against.
-		return &model.RunningJob{
-			StartTime:  startTime,
-			FinishTime: finishTime,
-		}
-	}
-
 	var (
-		progress         float64
+		shownProgress    float64
 		endTime          *time.Time
 		effectiveMetrics *models.Metrics
 	)
 
 	switch jobStatus {
 	case model.RestoreRunning:
-		progress = min(float64(done)/float64(total), 0.99) // percentage should not exceed 99%.
-		endTime = calculateEstimatedEndTime(startTime, progress)
+		shownProgress = min(progress, 0.99) // percentage should not exceed 99%.
+		endTime = calculateEstimatedEndTime(startTime, shownProgress)
 		effectiveMetrics = metrics
 	case model.RestoreSuccess:
-		progress = 1.0 // 100% only for successfully finished jobs.
+		shownProgress = 1.0 // 100% only for successfully finished jobs.
 	default:
 	}
 
@@ -80,7 +74,7 @@ func NewRestoreRunningJob(
 		DoneRecords:      done,
 		TotalRecords:     total,
 		EstimatedEndTime: endTime,
-		Progress:         progress,
+		Progress:         shownProgress,
 		Metrics:          effectiveMetrics,
 	}
 }
