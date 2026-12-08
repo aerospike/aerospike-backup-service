@@ -59,10 +59,7 @@ func makeWritePolicy(restoreRequest *model.RestoreRequest) *as.WritePolicy {
 	writePolicy.RecordExistsAction = recordExistsAction(&restoreRequest.Policy)
 
 	writePolicy.SocketTimeout = restoreRequest.Policy.GetSocketTimeoutOrDefault()
-
-	if restoreRequest.Policy.TotalTimeout != nil {
-		writePolicy.TotalTimeout = *restoreRequest.Policy.TotalTimeout
-	}
+	writePolicy.TotalTimeout = ptr.ValueOrZero(restoreRequest.Policy.TotalTimeout)
 
 	return writePolicy
 }
