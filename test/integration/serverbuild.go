@@ -35,10 +35,13 @@ import (
 )
 
 // Environment variables naming the Aerospike server build ServerBuildSuite runs. Server-side
-// backup is not in a published image yet, so the suite runs a locally built asd. Unset, they
-// default to where the server repositories build it under ~/work; the suite skips when the
-// files are not there.
+// backup is not in a published image yet, so the suite runs a locally built asd, or an
+// unpublished image of a server branch that has it. Unset, the files default to where the server
+// repositories build them under ~/work; the suite skips when they are not there.
 const (
+	// envServerImage is an image whose asd has server-side backup. Set, the suite starts it in
+	// place of the asd binary.
+	envServerImage = "ABS_IT_SERVER_IMAGE"
 	// envServerBinary is the path of the asd binary, built for Linux on the Docker host's
 	// architecture.
 	envServerBinary = "ABS_IT_ASD_BINARY"
@@ -95,12 +98,24 @@ type ServerBuildSuite struct {
 // SetupSuite starts the cluster and MinIO, or skips the suite when the server build is not
 // configured.
 func (s *ServerBuildSuite) SetupSuite() {
+	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
+	image, binds := s.serverNodeImage()
+
+	s.seedNode, s.client = s.startServerBuild(image, append(binds, featuresConf+":/etc/aerospike/features.conf:ro"))
+	s.s3Endpoint = s.startSharedMinIO()
+}
+
+// serverNodeImage returns the image the node starts and the binds it needs: the envServerImage
+// image as it is, or else the local asd binary in the image it was built in.
+func (s *ServerBuildSuite) serverNodeImage() (string, []string) {
+	if image := os.Getenv(envServerImage); image != "" {
+		return image, nil
+	}
+
 	binary := s.serverBuildFile(envServerBinary,
 		"work/aerospike-server/target/Linux-"+linuxArch[runtime.GOARCH]+"/bin/asd")
-	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
 
-	s.seedNode, s.client = s.startServerBuild(binary, featuresConf)
-	s.s3Endpoint = s.startSharedMinIO()
+	return serverBuildImage, []string{binary + ":/usr/bin/asd:ro"}
 }
 
 // SetupTest ends the backups left running, empties the namespaces and gives ABS the s3Profile
@@ -264,18 +279,15 @@ func (s *ServerBuildSuite) assertNoClusterConfiguration(storagePath, key string)
 	s.False(uploaded, "backup %s holds a configuration file", key)
 }
 
-// startServerBuild starts a single-node cluster from the asd binary and feature key file on
-// this host, and connects a client to it.
-func (s *ServerBuildSuite) startServerBuild(binary, featuresConf string) (dto.SeedNode, *as.Client) {
+// startServerBuild starts a single-node cluster from image with the host files binds mounts, and
+// connects a client to it.
+func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.SeedNode, *as.Client) {
 	ctx := s.T().Context()
 
-	node, err := testcontainers.Run(ctx, serverBuildImage,
+	node, err := testcontainers.Run(ctx, image,
 		testcontainers.WithExposedPorts(serverPort),
 		testcontainers.WithHostConfigModifier(func(hostConfig *container.HostConfig) {
-			hostConfig.Binds = append(hostConfig.Binds,
-				binary+":/usr/bin/asd:ro",
-				featuresConf+":/etc/aerospike/features.conf:ro",
-			)
+			hostConfig.Binds = append(hostConfig.Binds, binds...)
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{

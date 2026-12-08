@@ -1,0 +1,129 @@
+name: Integration test (server builds)
+
+# Runs the integration tests against unreleased Aerospike server images in JFrog: the stock nodes
+# start the nightly master build, and the server-side backup suite starts the newest build of the
+# server branch that has server-side backup. The images are private: the job pulls them with a
+# JFrog token it gets over OIDC, which GitHub does not grant to pull requests from forks, so the
+# workflow runs on a schedule and by hand.
+
+on:
+  schedule:
+    # Weekdays, after the server's nightly master build lands at about 04:45 UTC.
+    - cron: '0 6 * * 1-5'
+  push:
+    branches: [BKRS-XXX-nightly-jfrog-server]
+  workflow_dispatch:
+    inputs:
+      aerospike-tag:
+        description: Tag of aerospike-server-enterprise the stock nodes start
+        default: latest
+      server-backup-branch:
+        description: Server branch whose newest preview image the server-side backup suite starts
+        default: backup-restore2
+      shards:
+        description: Processes the tests are split over
+        default: '4'
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-dev-local/aerospike-server-enterprise
+
+jobs:
+  integration-test:
+    name: Integration test (${{ matrix.shards }} shards)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: [2, 3, 4, 6]
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Cache Go build and modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-integration-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            go-integration-${{ runner.os }}-
+
+      - name: Login to JFrog
+        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        env:
+          JF_URL: ${{ vars.JF_ARTIFACTORY_URL }}
+          JF_PROJECT: ${{ vars.JF_PROJECT }}
+        with:
+          oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
+          oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
+
+      - name: Pick the server images
+        env:
+          REGISTRY: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}
+          AEROSPIKE_TAG: ${{ inputs.aerospike-tag || 'latest' }}
+          SERVER_BACKUP_BRANCH: ${{ inputs.server-backup-branch || 'backup-restore2' }}
+        run: |
+          jf docker login "$REGISTRY"
+
+          # The newest preview image of the branch: its tags carry the branch, the version and
+          # the build time.
+          query=$(jq -nc --arg path "aerospike-server-enterprise/preview-${SERVER_BACKUP_BRANCH}-*" \
+            '{repo: "database-docker-dev-local", path: {"$match": $path}, name: "list.manifest.json"}')
+          server_tag=$(jf rt curl -s -XPOST /api/search/aql -H 'Content-Type: text/plain' \
+            -d "items.find($query).include(\"repo\",\"path\",\"name\",\"created\").sort({\"\$desc\":[\"created\"]}).limit(1)" \
+            | jq -r '.results[0].path // empty | sub("^aerospike-server-enterprise/"; "")')
+          if [[ -z "$server_tag" ]]; then
+            echo "::error::No preview image of server branch $SERVER_BACKUP_BRANCH"
+            exit 1
+          fi
+
+          {
+            echo "ABS_IT_AEROSPIKE_IMAGE=$IMAGE_REPO:$AEROSPIKE_TAG"
+            echo "ABS_IT_SERVER_IMAGE=$IMAGE_REPO:$server_tag"
+          } >> "$GITHUB_ENV"
+          {
+            echo "| Suite | Image | Version |"
+            echo "|---|---|---|"
+            for image in "$IMAGE_REPO:$AEROSPIKE_TAG" "$IMAGE_REPO:$server_tag"; do
+              docker pull -q "$image" > /dev/null
+              version=$(docker inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.version" }} ({{ index .Config.Labels "org.opencontainers.image.revision" }})')
+              echo "| $([[ $image == *preview-* ]] && echo server-side backup || echo stock nodes) | \`${image##*/}\` | $version |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the feature key
+        env:
+          FEATURES_CONF: ${{ secrets.FEATURES_CONF }}
+        run: |
+          printf '%s\n' "$FEATURES_CONF" > "$RUNNER_TEMP/features.conf"
+          echo "ABS_IT_FEATURES_CONF=$RUNNER_TEMP/features.conf" >> "$GITHUB_ENV"
+
+      - name: Integration test
+        run: make test-integration INTEGRATION_SHARDS=${{ matrix.shards }}
+
+      - name: Upload the shard logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-logs-${{ matrix.shards }}
+          path: build/target/integration/*.log
+          if-no-files-found: ignore
