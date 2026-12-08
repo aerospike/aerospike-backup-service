@@ -1,7 +1,7 @@
 package dto
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
 	"time"
 
@@ -93,7 +93,7 @@ func (p *BackupPolicy) Validate() error {
 	if p == nil {
 		return nil
 	}
-	if err := cmp.Or(
+	if err := errors.Join(
 		validatePositive("parallel", p.Parallel),
 		validatePositive("parallel-write", p.ParallelWrite),
 		validateNonNegative("socket-timeout", p.SocketTimeout),
@@ -113,7 +113,7 @@ func (p *BackupPolicy) Validate() error {
 		return fmt.Errorf("retryPolicy validation failed: %w", err)
 	}
 
-	if err := cmp.Or(
+	if err := errors.Join(
 		validateNonNegative("bandwidth", p.Bandwidth),
 		validateNonNegative("records-per-second", p.RecordsPerSecond),
 		validateNonNegative("file-limit", p.FileLimit),

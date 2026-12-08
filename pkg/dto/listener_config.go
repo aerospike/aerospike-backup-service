@@ -1,7 +1,6 @@
 package dto
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -36,7 +35,7 @@ func (l *ListenerConfig) validate() error {
 	if l.ContextPath != "" && !strings.HasPrefix(l.ContextPath, "/") {
 		return fmt.Errorf("context-path must start with a slash: %s", l.ContextPath)
 	}
-	if err := cmp.Or(
+	if err := errors.Join(
 		validateNonNegative("timeout", l.Timeout),
 		validateNonNegative("read-timeout", l.ReadTimeout),
 		validateNonNegative("write-timeout", l.WriteTimeout),

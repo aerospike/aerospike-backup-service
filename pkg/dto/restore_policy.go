@@ -1,7 +1,7 @@
 package dto
 
 import (
-	"cmp"
+	"errors"
 	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -123,7 +123,7 @@ const maxInflightLimit = 100000
 
 // validateWriteLimits checks the options that limit the restore's writes.
 func (p *BaseRestorePolicy) validateWriteLimits() error {
-	if err := cmp.Or(
+	if err := errors.Join(
 		validatePositive("max-async-batches", p.MaxAsyncBatches),
 		validatePositive("batch-size", p.BatchSize),
 		validatePositive("tps", p.Tps),
@@ -148,7 +148,7 @@ func (p *BaseRestorePolicy) Validate() error {
 	if err := p.Mode.Validate(); err != nil {
 		return err
 	}
-	if err := cmp.Or(
+	if err := errors.Join(
 		validateNonNegative("bandwidth", p.Bandwidth),
 		validatePositive("parallel", p.Parallel),
 		validateNonNegative("total-timeout", p.TotalTimeout),

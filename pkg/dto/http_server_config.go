@@ -1,7 +1,6 @@
 package dto
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -89,7 +88,7 @@ func (r *RateLimiterConfig) Validate() error {
 	if r == nil {
 		return nil
 	}
-	if err := cmp.Or(
+	if err := errors.Join(
 		validatePositive("tps", r.Tps),
 		validatePositive("size", r.Size),
 	); err != nil {
