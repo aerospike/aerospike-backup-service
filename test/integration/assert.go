@@ -203,8 +203,8 @@ func (s *Suite) assertListed(e *env, backupType model.BackupType, want dto.Backu
 }
 
 // assertRestoreFails runs request through POST /v1/restore/full and checks that the job ends
-// FAILURE with an error, counted once in the restore failure metric.
-func (s *Suite) assertRestoreFails(e *env, request dto.RestoreRequest) {
+// FAILURE with an error, counted once in the restore failure metric. It returns the job's status.
+func (s *Suite) assertRestoreFails(e *env, request dto.RestoreRequest) dto.RestoreJobStatus {
 	failures := s.metricRestoreEventCount(e, outcomeFailure)
 
 	job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), backupTimeout)
@@ -216,6 +216,8 @@ func (s *Suite) assertRestoreFails(e *env, request dto.RestoreRequest) {
 	})
 	s.Require().True(ok, "the failed restore was not counted")
 	s.Equal(failures+1, s.metricRestoreEventCount(e, outcomeFailure))
+
+	return job
 }
 
 // backupStored reports whether the folder of the backup at key is in local storage at storagePath.

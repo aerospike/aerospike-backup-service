@@ -86,12 +86,12 @@ These are library behaviour (C2), so they don't belong in ABS tests:
 | B4  | Indexes round-trip, and their counts are reported | ✅ | ✅ |
 | B5  | UDFs round-trip | — (§6) | ✅ |
 | B6  | Routine scope (set-list, bin-list, filter-exp) is applied by the server job | — (C2) | ✅ |
-| B7  | A routine with several namespaces, or with no namespace list (meaning all of them): each namespace is listed, restoring all of them by timestamp works, and one namespace restores on its own by path | ✅ | ✅ |
+| B7  | A routine with several namespaces, or with an empty namespace list (meaning all of them): each namespace is listed, restoring all of them by timestamp works, and one namespace restores on its own by path | ✅ | ✅ |
 | B8  | Encryption key taken from Secret Agent | ✅ | — (not supported) |
 | B9  | Retention removes expired backups from storage and from the listing | ✅ | ✅ |
 | B10 | The scheduler fires on its own: a cron backup runs, disable stops it, enable resumes it, and a scheduled delay runs once | ✅ | — (D3) |
 | B11 | A running backup reports progress. Cancelling it records the cancel, lists nothing and leaves nothing running. One test covers both | ✅ | ✅ |
-| B12 | A backup against a missing dependency (a namespace the cluster lacks, or an unreachable endpoint) uses up its retries, counts a failure, sets no last-backup time and lists nothing | ✅ | ✅ |
+| B12 | A backup against a missing dependency (a namespace the cluster lacks, or an unreachable endpoint) counts a failure and sets no last-backup time. In scan mode it also uses up its retries and lists nothing; server mode has no ABS retries (`retry-policy` is scan-only) | ✅ | ✅ |
 | B13 | A restore failure (bad path, or a destination that can't be reached) is reported in the job status | ✅ | ✅ |
 | B14 | A restore job can be cancelled, and its status read | ✅ | ✅ |
 | B15 | Cluster configuration can be retrieved from a backup | ⏸ | ✅ |
