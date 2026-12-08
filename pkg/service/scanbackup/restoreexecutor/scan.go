@@ -59,10 +59,9 @@ func makeWritePolicy(restoreRequest *model.RestoreRequest) *as.WritePolicy {
 	writePolicy.RecordExistsAction = recordExistsAction(&restoreRequest.Policy)
 
 	writePolicy.SocketTimeout = restoreRequest.Policy.GetSocketTimeoutOrDefault()
-
-	if restoreRequest.Policy.TotalTimeout != nil {
-		writePolicy.TotalTimeout = *restoreRequest.Policy.TotalTimeout
-	}
+	// Unset means no total timeout. The client's 1 s default also counts the wait for a new
+	// connection, so a slow handshake made applied writes time out as in doubt.
+	writePolicy.TotalTimeout = ptr.ValueOrZero(restoreRequest.Policy.TotalTimeout)
 
 	return writePolicy
 }
