@@ -14,11 +14,12 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// markScanDone completes a history scan with the production beginScan/endScan
-// handshake so getState does not block. Tests that do not exercise storage
-// scans call this instead of SynchroniseBackupHistory.
+// markScanDone completes a history scan with the production startScan handshake
+// so getState does not block. Tests that do not exercise storage scans call this
+// instead of SynchroniseBackupHistory.
 func (t *routineTracker) markScanDone() {
-	t.endScan(t.beginScan())
+	_, done := t.startScan(context.Background())
+	done()
 }
 
 // newScanBackupHandler returns a mock handler of a scan backup that has started and estimated
@@ -206,45 +207,30 @@ func TestScanCancellation(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 
-	cancel1Called := false
-	cancel1 := func() {
-		cancel1Called = true
-	}
+	ctx1, done1 := tracker.startScan(t.Context())
+	defer done1()
+	ctx2, done2 := tracker.startScan(t.Context())
 
-	cancel2Called := false
-	cancel2 := func() {
-		cancel2Called = true
-	}
+	// Starting a scan cancels the previous one.
+	require.ErrorIs(t, ctx1.Err(), context.Canceled)
+	require.NoError(t, ctx2.Err())
 
-	// set the first cancel func
-	tracker.setScanCancel(cancel1)
-
-	// set the second, which should trigger the first
-	tracker.setScanCancel(cancel2)
-	assert.True(t, cancel1Called)
-	assert.False(t, cancel2Called)
-
-	// now explicitly cancel the second
-	tracker.cancelScan()
-	assert.True(t, cancel2Called)
-
-	// check that calling cancelScan again does nothing
-	cancel2Called = false
-	tracker.cancelScan()
-	assert.False(t, cancel2Called)
+	done2()
+	require.ErrorIs(t, ctx2.Err(), context.Canceled)
 }
 
 func TestSetLastRun_KeepsScanCancel(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 
-	cancelCalled := false
-	tracker.setScanCancel(func() { cancelCalled = true })
+	scanCtx, done := tracker.startScan(t.Context())
+	defer done()
 
 	// An older scan storing its result must not take the newer scan's handle with it.
 	tracker.setLastRun(model.NewNoBackupTime())
-	tracker.cancelScan()
-	assert.True(t, cancelCalled)
+	_, done2 := tracker.startScan(t.Context())
+	defer done2()
+	require.ErrorIs(t, scanCtx.Err(), context.Canceled)
 }
 
 func TestFinishScan_Idempotency(t *testing.T) {
@@ -262,23 +248,22 @@ func TestFinishScan_Idempotency(t *testing.T) {
 }
 
 // A double close panics inside the goroutine, which crashes the test binary.
-func TestBeginEndScan_ConcurrentNoDoubleClose(t *testing.T) {
+func TestStartScan_ConcurrentNoDoubleClose(t *testing.T) {
 	for range 2000 {
 		tracker := newRoutineTracker()
 
-		// Scan 1 has begun; its endScan is still pending.
-		ch1 := tracker.beginScan()
+		// Scan 1 has started; its done is still pending.
+		_, done1 := tracker.startScan(t.Context())
 
 		var wg sync.WaitGroup
 
 		// Scan 1 finishing
-		wg.Go(func() {
-			tracker.endScan(ch1)
-		})
+		wg.Go(done1)
 
-		// Scan 2 starting: beginScan closes tracker.scanDone, which is still ch1.
+		// Scan 2 starting: startScan closes tracker.scanDone, which may still be scan 1's.
 		wg.Go(func() {
-			tracker.endScan(tracker.beginScan())
+			_, done2 := tracker.startScan(t.Context())
+			done2()
 		})
 
 		wg.Wait()

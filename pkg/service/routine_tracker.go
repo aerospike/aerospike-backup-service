@@ -68,7 +68,7 @@ func (t *routineTracker) getState(timeout time.Duration) (*trackerSnapshot, erro
 			return nil, context.DeadlineExceeded
 		}
 
-		// If a new scan started while we were waiting (beginScan closes the
+		// If a new scan started while we were waiting (startScan closes the
 		// old channel and installs a new one), loop to wait for the new scan.
 		t.mu.RLock()
 		if t.scanDone == done {
@@ -117,7 +117,7 @@ func (t *routineTracker) clearBackup(backupType model.BackupType) {
 // It replaces the entire lastRun value, making storage the single source of truth.
 // The scan cancel handle is not touched here: each scan owns its handle and releases it when
 // it returns, and by the time one scan stores its result a newer scan may already have
-// installed its own handle, which has to stay reachable for cancelScan to end that scan.
+// installed its own handle, which has to stay reachable for the next startScan to cancel it.
 func (t *routineTracker) setLastRun(lastRun *model.BackupTime) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -135,47 +135,30 @@ func (t *routineTracker) cancel() {
 	}
 }
 
-// setScanCancel stores the cancel function for the current history scan.
-// It cancels any previously running scan.
-func (t *routineTracker) setScanCancel(cancel context.CancelFunc) {
+// startScan cancels any running history scan and starts a new one under ctx.
+// getState callers waiting on the canceled scan are released; later callers wait until done is called.
+func (t *routineTracker) startScan(ctx context.Context) (scanCtx context.Context, done func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	if t.scanCancel != nil {
 		t.scanCancel()
 	}
-	t.scanCancel = cancel
-}
-
-// cancelScan actively cancels a running history scan.
-func (t *routineTracker) cancelScan() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	if t.scanCancel != nil {
-		t.scanCancel()
-		t.scanCancel = nil
-	}
-}
-
-// beginScan prepares the tracker for a new storage scan.
-// It unblocks any getState callers waiting on a previous (now-canceled) scan
-// and installs a fresh open channel for the new scan.
-// Returns the channel that the caller must pass to endScan when done.
-func (t *routineTracker) beginScan() chan struct{} {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
 	closeChan(t.scanDone)
 
+	scanCtx, cancel := context.WithCancel(ctx)
 	ch := make(chan struct{})
+	t.scanCancel = cancel
 	t.scanDone = ch
 
-	return ch
+	return scanCtx, func() {
+		cancel()
+		t.endScan(ch)
+	}
 }
 
 // endScan signals that a specific scan has completed.
-// Safe to call if the channel was already closed (e.g. by a subsequent beginScan).
+// Safe to call if the channel was already closed (e.g. by a subsequent startScan).
 func (t *routineTracker) endScan(ch chan struct{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
