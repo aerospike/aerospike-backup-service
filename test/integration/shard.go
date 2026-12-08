@@ -18,12 +18,12 @@ const envShard = "ABS_IT_SHARD"
 // from the others, so that the longest ones land in different shards. A test missing here is
 // dealt with the others: the run is as complete, only less even.
 var slowTests = []string{
-	"TestServerRestoreOptions",
 	"TestServerRestoreByTimestampWorkflow",
 	"TestServerRestoreMixedChainByTimestamp",
 	"TestServerProgress",
 	"TestServerRestoreByTimestampIntoEmptyNamespace",
 	"TestServerMultipleNamespaces",
+	"TestServerRestoreOptions",
 	"TestServerRestoreByPath",
 	"TestServerRestoreCancel",
 	"TestServerRestoreFuzzyChainByTimestamp",

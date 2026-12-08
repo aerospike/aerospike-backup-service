@@ -3,13 +3,21 @@
 package integration
 
 import (
+	"cmp"
+	"os"
+
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
 	as "github.com/aerospike/aerospike-client-go/v8"
 	"github.com/testcontainers/testcontainers-go"
 	tcAerospike "github.com/testcontainers/testcontainers-go/modules/aerospike"
 )
 
-const aerospikeImage = "aerospike/aerospike-server-enterprise:8.1"
+// envAerospikeImage names the image the stock nodes start, to run the tests against another
+// server build, such as a nightly one.
+const envAerospikeImage = "ABS_IT_AEROSPIKE_IMAGE"
+
+//nolint:gochecknoglobals // read once from the environment.
+var aerospikeImage = cmp.Or(os.Getenv(envAerospikeImage), "aerospike/aerospike-server-enterprise:8.1")
 
 // startAerospike starts a stock EE node with no security and connects the shared
 // client to it.
