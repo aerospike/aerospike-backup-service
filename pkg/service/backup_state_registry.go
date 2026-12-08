@@ -212,21 +212,11 @@ func (r *backupStateRegistry) scanRoutinesHistory(ctx context.Context, routines 
 func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, routine *model.BackupRoutine) error {
 	tracker := r.getTracker(routine.Name)
 
-	// Cancel any previous scan that might still be running
-	tracker.cancelScan()
-
-	// beginScan unblocks getState callers waiting on the canceled scan
-	// and installs a new channel. endScan closes it when this scan finishes,
-	// so getState always sees post-scan data.
-	scanCh := tracker.beginScan()
-	defer tracker.endScan(scanCh)
-
-	ctxWithCancel, cancelFunc := context.WithCancel(ctx)
-	defer cancelFunc()
-	tracker.setScanCancel(cancelFunc)
+	scanCtx, done := tracker.startScan(ctx)
+	defer done()
 
 	lastRun, duration, err := timeutil.MeasureDurationWithResult(func() (*model.BackupTime, error) {
-		return r.history.FindLastRun(ctxWithCancel, routine)
+		return r.history.FindLastRun(scanCtx, routine)
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
