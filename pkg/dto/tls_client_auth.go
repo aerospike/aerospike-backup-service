@@ -25,11 +25,7 @@ var tlsClientAuthModes = []TLSClientAuth{
 
 // Validate checks that the client authentication mode is supported.
 func (a TLSClientAuth) Validate() error {
-	if _, ok := canonicalEnum(a, tlsClientAuthModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("client-auth", a, tlsClientAuthModes)
+	return validateEnum("client-auth", a, tlsClientAuthModes)
 }
 
 // ToModel converts the DTO client authentication mode to the model type.

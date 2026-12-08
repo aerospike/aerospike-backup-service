@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"strings"
@@ -35,17 +36,13 @@ func (l *ListenerConfig) validate() error {
 	if l.ContextPath != "" && !strings.HasPrefix(l.ContextPath, "/") {
 		return fmt.Errorf("context-path must start with a slash: %s", l.ContextPath)
 	}
-	if l.Timeout != nil && *l.Timeout < 0 {
-		return errValidationNegative("timeout", *l.Timeout)
-	}
-	if l.ReadTimeout != nil && *l.ReadTimeout < 0 {
-		return errValidationNegative("read-timeout", *l.ReadTimeout)
-	}
-	if l.WriteTimeout != nil && *l.WriteTimeout < 0 {
-		return errValidationNegative("write-timeout", *l.WriteTimeout)
-	}
-	if l.IdleTimeout != nil && *l.IdleTimeout < 0 {
-		return errValidationNegative("idle-timeout", *l.IdleTimeout)
+	if err := cmp.Or(
+		validateNonNegative("timeout", l.Timeout),
+		validateNonNegative("read-timeout", l.ReadTimeout),
+		validateNonNegative("write-timeout", l.WriteTimeout),
+		validateNonNegative("idle-timeout", l.IdleTimeout),
+	); err != nil {
+		return err
 	}
 	if err := l.Rate.Validate(); err != nil {
 		return fmt.Errorf("rate-limiter validation error: %w", err)

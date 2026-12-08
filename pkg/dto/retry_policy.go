@@ -40,11 +40,7 @@ func (r *RetryPolicy) Validate() error {
 		return errValidationInvalidValue("multiplier", *r.Multiplier, "must be greater or equal than 1")
 	}
 
-	if r.MaxRetries != nil && *r.MaxRetries < 0 {
-		return errValidationNegative("max-retries", *r.MaxRetries)
-	}
-
-	return nil
+	return validateNonNegative("max-retries", r.MaxRetries)
 }
 
 func (r *RetryPolicy) ToModel() *model.RetryPolicy {

@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"cmp"
 	"fmt"
 	"time"
 
@@ -92,20 +93,18 @@ func (p *BackupPolicy) Validate() error {
 	if p == nil {
 		return nil
 	}
-	if p.Parallel != nil && *p.Parallel <= 0 {
-		return errValidationNonPositive("parallel", *p.Parallel)
-	}
-	if p.ParallelWrite != nil && *p.ParallelWrite <= 0 {
-		return errValidationNonPositive("parallel-write", *p.ParallelWrite)
-	}
-	if p.SocketTimeout != nil && *p.SocketTimeout < 0 {
-		return errValidationNegative("socket-timeout", *p.SocketTimeout)
+	if err := cmp.Or(
+		validatePositive("parallel", p.Parallel),
+		validatePositive("parallel-write", p.ParallelWrite),
+		validateNonNegative("socket-timeout", p.SocketTimeout),
+	); err != nil {
+		return err
 	}
 	if p.SocketTimeout != nil && *p.SocketTimeout > maxTimeout {
 		return errValidationExceed("socket-timeout", *p.SocketTimeout, maxTimeout)
 	}
-	if p.TotalTimeout != nil && *p.TotalTimeout < 0 {
-		return errValidationNegative("total-timeout", *p.TotalTimeout)
+	if err := validateNonNegative("total-timeout", p.TotalTimeout); err != nil {
+		return err
 	}
 	if p.TotalTimeout != nil && *p.TotalTimeout > maxTimeout {
 		return errValidationExceed("total-timeout", *p.TotalTimeout, maxTimeout)
@@ -114,15 +113,12 @@ func (p *BackupPolicy) Validate() error {
 		return fmt.Errorf("retryPolicy validation failed: %w", err)
 	}
 
-	if err := validateBandwidth(p.Bandwidth); err != nil {
+	if err := cmp.Or(
+		validateNonNegative("bandwidth", p.Bandwidth),
+		validateNonNegative("records-per-second", p.RecordsPerSecond),
+		validateNonNegative("file-limit", p.FileLimit),
+	); err != nil {
 		return err
-	}
-
-	if p.RecordsPerSecond != nil && *p.RecordsPerSecond < 0 {
-		return errValidationNegative("records-per-second", *p.RecordsPerSecond)
-	}
-	if p.FileLimit != nil && *p.FileLimit < 0 {
-		return errValidationNegative("file-limit", *p.FileLimit)
 	}
 	if err := p.RetentionPolicy.Validate(); err != nil {
 		return fmt.Errorf("invalid retention policy: %w", err)
@@ -137,8 +133,8 @@ func (p *BackupPolicy) Validate() error {
 		return err
 	}
 
-	if p.MaxConcurrentNodes != nil && *p.MaxConcurrentNodes < 0 {
-		return errValidationNegative("max-concurrent-nodes", *p.MaxConcurrentNodes)
+	if err := validateNonNegative("max-concurrent-nodes", p.MaxConcurrentNodes); err != nil {
+		return err
 	}
 
 	return p.Consistency.Validate()
@@ -153,21 +149,6 @@ func ValidateBackupPolicyParallelism(policy *model.BackupPolicy, cluster *model.
 	if cluster.MaxParallelScans != nil && policy.Parallel != nil && *cluster.MaxParallelScans < *policy.Parallel {
 		return fmt.Errorf("backup policy parallelism %d exceeds cluster max parallelism %d",
 			*policy.Parallel, *cluster.MaxParallelScans)
-	}
-
-	return nil
-}
-
-func validateBandwidth(bandwidth *int64) error {
-	if bandwidth == nil {
-		return nil
-	}
-
-	if *bandwidth < 0 {
-		return errValidationNegative(
-			"bandwidth",
-			*bandwidth,
-		)
 	}
 
 	return nil

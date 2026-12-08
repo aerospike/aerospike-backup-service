@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -122,17 +123,13 @@ const maxInflightLimit = 100000
 
 // validateWriteLimits checks the options that limit the restore's writes.
 func (p *BaseRestorePolicy) validateWriteLimits() error {
-	if p.MaxAsyncBatches != nil && *p.MaxAsyncBatches <= 0 {
-		return errValidationNonPositive("max-async-batches", *p.MaxAsyncBatches)
-	}
-	if p.BatchSize != nil && *p.BatchSize <= 0 {
-		return errValidationNonPositive("batch-size", *p.BatchSize)
-	}
-	if p.Tps != nil && *p.Tps <= 0 {
-		return errValidationNonPositive("tps", *p.Tps)
-	}
-	if p.MaxInflight != nil && *p.MaxInflight <= 0 {
-		return errValidationNonPositive("max-inflight", *p.MaxInflight)
+	if err := cmp.Or(
+		validatePositive("max-async-batches", p.MaxAsyncBatches),
+		validatePositive("batch-size", p.BatchSize),
+		validatePositive("tps", p.Tps),
+		validatePositive("max-inflight", p.MaxInflight),
+	); err != nil {
+		return err
 	}
 	if p.MaxInflight != nil && *p.MaxInflight > maxInflightLimit {
 		return errValidationExceed("max-inflight", *p.MaxInflight, maxInflightLimit)
@@ -151,17 +148,13 @@ func (p *BaseRestorePolicy) Validate() error {
 	if err := p.Mode.Validate(); err != nil {
 		return err
 	}
-	if err := validateBandwidth(p.Bandwidth); err != nil {
+	if err := cmp.Or(
+		validateNonNegative("bandwidth", p.Bandwidth),
+		validatePositive("parallel", p.Parallel),
+		validateNonNegative("total-timeout", p.TotalTimeout),
+		validateNonNegative("socket-timeout", p.SocketTimeout),
+	); err != nil {
 		return err
-	}
-	if p.Parallel != nil && *p.Parallel <= 0 {
-		return errValidationNonPositive("parallel", *p.Parallel)
-	}
-	if p.TotalTimeout != nil && *p.TotalTimeout < 0 {
-		return errValidationNegative("total-timeout", *p.TotalTimeout)
-	}
-	if p.SocketTimeout != nil && *p.SocketTimeout < 0 {
-		return errValidationNegative("socket-timeout", *p.SocketTimeout)
 	}
 	if err := p.validateWriteLimits(); err != nil {
 		return err
@@ -190,11 +183,8 @@ func (p *BaseRestorePolicy) Validate() error {
 	if err := p.RetryPolicy.Validate(); err != nil {
 		return fmt.Errorf("retry policy invalid: %w", err)
 	}
-	if p.ExtraTTL != nil && *p.ExtraTTL < 0 {
-		return errValidationNegative("extra-ttl", *p.ExtraTTL)
-	}
 
-	return nil
+	return validateNonNegative("extra-ttl", p.ExtraTTL)
 }
 
 // Validate validates the restore policy.
