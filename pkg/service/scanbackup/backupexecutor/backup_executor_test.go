@@ -18,7 +18,7 @@ func TestBackupExecutor_Run_GetClientError(t *testing.T) {
 
 	clientManager := aerospike.NewMockClientManager(ctrl)
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, errors.New("client unavailable"))
 
 	executor := NewBackupExecutor(clientManager, storage.NewMockOperations(ctrl))
@@ -44,7 +44,7 @@ func TestBackupExecutor_Run_CreateWriterError(t *testing.T) {
 	client := aerospike.NewMockClient(ctrl)
 	clientManager := aerospike.NewMockClientManager(ctrl)
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil)
 	clientManager.EXPECT().Close(client)
 
@@ -77,7 +77,7 @@ func TestBackupExecutor_Run_BackupStartError(t *testing.T) {
 	clientManager := aerospike.NewMockClientManager(ctrl)
 
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil)
 	clientManager.EXPECT().Close(client)
 
@@ -114,7 +114,7 @@ func TestBackupExecutor_Run_Success(t *testing.T) {
 	clientManager := aerospike.NewMockClientManager(ctrl)
 
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil)
 
 	client.EXPECT().

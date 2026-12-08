@@ -20,13 +20,14 @@ import (
 // shared per cluster and reference counted: it is opened on first use and closed shortly after
 // the last Close. Connections and client wrappers are created by [ClientFactory].
 type ClientManager interface {
-	// GetClient returns a backup client by aerospike cluster name (new or cached).
-	// localLimiter is an optional per-routine scan limiter. When provided, it is combined
-	// with the global cluster limiter using a DualLimiter to enforce both limits.
-	GetClient(
+	// GetClient returns a backup client for the cluster (new or cached). Its scans are
+	// limited only by the cluster's max-parallel-scans.
+	GetClient(ctx context.Context, cluster *model.AerospikeCluster, logger *slog.Logger) (Client, error)
+	// GetScanClient is GetClient whose scans also hold scanLimiter, a per-routine limit.
+	GetScanClient(
 		ctx context.Context,
 		cluster *model.AerospikeCluster,
-		localLimiter syncutil.Limiter,
+		scanLimiter syncutil.Limiter,
 		logger *slog.Logger,
 	) (Client, error)
 	// Close ensures that the specified backup client is released (ref count decremented).
@@ -84,7 +85,7 @@ type clientInfo struct {
 }
 
 func newClientInfo(key uint64, cluster *model.AerospikeCluster) *clientInfo {
-	info := &clientInfo{key: key, cluster: cluster}
+	info := &clientInfo{key: key, cluster: cluster, scanLimiter: syncutil.NoLimit{}}
 	if cluster.MaxParallelScans != nil {
 		info.scanLimiter = semaphore.NewWeighted(int64(*cluster.MaxParallelScans))
 	}
@@ -161,9 +162,6 @@ func (info *clientInfo) newBackupClient(
 	localLimiter syncutil.Limiter,
 	logger *slog.Logger,
 ) (Client, error) {
-	if logger == nil {
-		logger = slog.Default()
-	}
 	options := []backup.ClientOpt{
 		backup.WithInfoPolicies(as.NewInfoPolicy(), model.InfoRetryPolicy),
 		backup.WithLogger(logger),
@@ -228,12 +226,19 @@ func NewClientManager(aerospikeClientFactory ClientFactory, closeDelay time.Dura
 	}
 }
 
-// GetClient returns a backup client by aerospike cluster name (new or cached).
-// The returned client must be closed by calling Close().
-// localLimiter is an optional per-routine scan limiter. When provided, it is combined
-// with the global cluster limiter using a DualLimiter to enforce both limits.
-// logger will be passed to the backup client. If not set, a default logger will be used.
+// GetClient returns a backup client for the cluster. The returned client must be closed by
+// calling Close().
 func (cm *clientManager) GetClient(
+	ctx context.Context,
+	cluster *model.AerospikeCluster,
+	logger *slog.Logger,
+) (Client, error) {
+	return cm.GetScanClient(ctx, cluster, syncutil.NoLimit{}, logger)
+}
+
+// GetScanClient returns a backup client whose scans hold both localLimiter and the cluster's
+// limiter. The returned client must be closed by calling Close().
+func (cm *clientManager) GetScanClient(
 	ctx context.Context,
 	cluster *model.AerospikeCluster,
 	localLimiter syncutil.Limiter,

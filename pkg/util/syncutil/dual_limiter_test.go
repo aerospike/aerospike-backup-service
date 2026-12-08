@@ -119,9 +119,9 @@ func TestDualLimiter_Release_IsSymmetric(t *testing.T) {
 	assert.True(t, l2.TryAcquire(5), "l2 was not fully released")
 }
 
-func TestDualLimiter_Acquire_NilL1(t *testing.T) {
+func TestDualLimiter_Acquire_NoLimitL1(t *testing.T) {
 	l2 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(nil, l2)
+	dl := NewDualLimiter(NoLimit{}, l2)
 
 	err := dl.Acquire(t.Context(), 3)
 	require.NoError(t, err)
@@ -133,9 +133,9 @@ func TestDualLimiter_Acquire_NilL1(t *testing.T) {
 	assert.True(t, l2.TryAcquire(5), "l2 should be fully released")
 }
 
-func TestDualLimiter_Acquire_NilL2(t *testing.T) {
+func TestDualLimiter_Acquire_NoLimitL2(t *testing.T) {
 	l1 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(l1, nil)
+	dl := NewDualLimiter(l1, NoLimit{})
 
 	err := dl.Acquire(t.Context(), 3)
 	require.NoError(t, err)
@@ -147,8 +147,8 @@ func TestDualLimiter_Acquire_NilL2(t *testing.T) {
 	assert.True(t, l1.TryAcquire(5), "l1 should be fully released")
 }
 
-func TestDualLimiter_Acquire_BothNil(t *testing.T) {
-	dl := NewDualLimiter(nil, nil)
+func TestDualLimiter_Acquire_BothNoLimit(t *testing.T) {
+	dl := NewDualLimiter(NoLimit{}, NoLimit{})
 
 	err := dl.Acquire(t.Context(), 100)
 	require.NoError(t, err)
@@ -157,9 +157,9 @@ func TestDualLimiter_Acquire_BothNil(t *testing.T) {
 	dl.Release(100)
 }
 
-func TestDualLimiter_TryAcquire_NilL1(t *testing.T) {
+func TestDualLimiter_TryAcquire_NoLimitL1(t *testing.T) {
 	l2 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(nil, l2)
+	dl := NewDualLimiter(NoLimit{}, l2)
 
 	success := dl.TryAcquire(3)
 	assert.True(t, success)
@@ -170,9 +170,9 @@ func TestDualLimiter_TryAcquire_NilL1(t *testing.T) {
 	dl.Release(3)
 }
 
-func TestDualLimiter_TryAcquire_NilL2(t *testing.T) {
+func TestDualLimiter_TryAcquire_NoLimitL2(t *testing.T) {
 	l1 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(l1, nil)
+	dl := NewDualLimiter(l1, NoLimit{})
 
 	success := dl.TryAcquire(3)
 	assert.True(t, success)
@@ -183,8 +183,8 @@ func TestDualLimiter_TryAcquire_NilL2(t *testing.T) {
 	dl.Release(3)
 }
 
-func TestDualLimiter_TryAcquire_BothNil(t *testing.T) {
-	dl := NewDualLimiter(nil, nil)
+func TestDualLimiter_TryAcquire_BothNoLimit(t *testing.T) {
+	dl := NewDualLimiter(NoLimit{}, NoLimit{})
 
 	success := dl.TryAcquire(100)
 	assert.True(t, success)
