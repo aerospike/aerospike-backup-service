@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"fmt"
@@ -282,6 +283,32 @@ func (s *Suite) waitForRestoreEnd(e *env, jobID int64, timeout time.Duration) dt
 	s.Require().True(ok, "restore job %d was still running after %s", jobID, timeout)
 
 	return job
+}
+
+// retrieveClusterConfiguration polls GET /v1/retrieve/configuration of the routine, for up to
+// timeout, until it returns the configuration of the newest full backup, and returns the name and
+// content of the one file it holds: the seed node's configuration.
+func (s *Suite) retrieveClusterConfiguration(e *env, timeout time.Duration) (string, string) {
+	retrieveURL := fmt.Sprintf("%s/v1/retrieve/configuration/%s/%d", e.baseURL, routineName, time.Now().UnixMilli())
+
+	var body []byte
+	ok := s.eventually(timeout, pollInterval, func() bool {
+		var status int
+		status, body = s.do(e, http.MethodGet, retrieveURL, nil)
+		return status == http.StatusOK
+	})
+	s.Require().True(ok, "the cluster configuration is not retrieved: %s", body)
+
+	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	s.Require().NoError(err)
+	s.Require().Len(archive.File, 1, "one configuration file per node")
+	file, err := archive.File[0].Open()
+	s.Require().NoError(err)
+	content, err := io.ReadAll(file)
+	s.Require().NoError(err)
+	s.Require().NoError(file.Close())
+
+	return archive.File[0].Name, string(content)
 }
 
 // routineState reads the state of the routine baseConfig creates through

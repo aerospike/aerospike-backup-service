@@ -3,14 +3,12 @@
 package integration
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,6 +24,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto/decoder"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	as "github.com/aerospike/aerospike-client-go/v8"
+	"github.com/aerospike/aerospike-client-go/v8/types"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -81,7 +80,41 @@ const (
 	// takes no keys in its commands: the node reads this profile from its own
 	// ~/.aws/credentials, and ABS reads it from the file SetupTest writes.
 	s3Profile = "abs-minio"
+
+	// The roles of server-side backup and restore, which the node has with --preview backup-restore.
+	backupAdminRole  = "backup-admin"
+	restoreAdminRole = "restore-admin"
+
+	// serverBackupUser is the user ABS logs in to the node as.
+	serverBackupUser     = "abs"
+	serverBackupPassword = "abs-s3cr3t"
+	// roleViolation starts the node's answer to a command the user's roles do not allow.
+	roleViolation = "ERROR:81:"
+	// unknownServerJob is a job id no backup has.
+	unknownServerJob = "250101T000000-none"
 )
+
+// serverBackupRoles are the roles server-side backup and strict restore need: a strict restore
+// clears the namespace first, which takes truncate.
+//
+//nolint:gochecknoglobals // a constant list.
+var serverBackupRoles = []string{backupAdminRole, restoreAdminRole, truncateRole}
+
+// grantCheckCommands need backup-admin, restore-admin and truncate in turn, and change nothing on
+// a node with no job running and nothing truncated.
+//
+//nolint:gochecknoglobals // a constant list.
+var grantCheckCommands = []string{
+	"backup-abort:job-id=" + unknownServerJob,
+	"restore-open:namespace=" + otherNamespace,
+	"truncate-namespace-undo:namespace=" + otherNamespace,
+}
+
+// serverAdminRoles are the roles the suite's own calls need: seeding and checking data, indexes,
+// UDFs, truncates, and aborting the jobs a test leaves behind.
+//
+//nolint:gochecknoglobals // a constant list.
+var serverAdminRoles = []string{readWriteRole, "data-admin", truncateRole, backupAdminRole, restoreAdminRole}
 
 // serverConf is the configuration of the node ServerBuildSuite starts.
 //
@@ -92,6 +125,9 @@ var serverConf string
 // into the same cluster, through a MinIO bucket both the node and ABS reach. A restore proves
 // itself by what it changes, so a test changes or empties the namespace between the backup and
 // the restore. The cluster and MinIO are started once for the suite.
+//
+// Security is on (B21): ABS logs in as serverBackupUser, which holds only serverBackupRoles, so
+// every test proves those roles suffice. The suite's own client logs in as the admin superuser.
 type ServerBuildSuite struct {
 	Suite
 
@@ -189,6 +225,10 @@ func (s *ServerBuildSuite) serverBuildFile(env, defaultPath string) string {
 func (s *ServerBuildSuite) serverBackupConfig(c *dto.Config) {
 	c.ServiceConfig.Backup = &dto.BackupCommonConfig{BackupMode: dto.BackupModeServer}
 	c.AerospikeClusters[clusterName].UseServicesAlternate = nil
+	c.AerospikeClusters[clusterName].Credentials = &dto.Credentials{
+		User:     serverBackupUser,
+		Password: serverBackupPassword,
+	}
 	c.Storage[storageName] = &dto.Storage{S3Storage: &dto.S3Storage{
 		Bucket:             s3Bucket,
 		S3Region:           s3Region,
@@ -246,27 +286,10 @@ func (s *ServerBuildSuite) putObject(key string, body []byte) {
 }
 
 // assertClusterConfiguration checks that GET /v1/retrieve/configuration returns the node's
-// configuration file.
+// configuration file. The node uploads it after the backup is listed.
 func (s *ServerBuildSuite) assertClusterConfiguration(e *env) {
-	retrieveURL := fmt.Sprintf("%s/v1/retrieve/configuration/%s/%d", e.baseURL, routineName, time.Now().UnixMilli())
-	var body []byte
-	// The node uploads its configuration file after the backup is listed.
-	ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
-		var status int
-		status, body = s.do(e, http.MethodGet, retrieveURL, nil)
-		return status == http.StatusOK
-	})
-	s.Require().True(ok, "the cluster configuration is not retrieved: %s", body)
-
-	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
-	s.Require().NoError(err)
-	s.Require().Len(archive.File, 1, "one configuration file per node")
-	file, err := archive.File[0].Open()
-	s.Require().NoError(err)
-	content, err := io.ReadAll(file)
-	s.Require().NoError(err)
-	s.Require().NoError(file.Close())
-	s.Equal(serverConf, string(content), "%s differs from the node's configuration file", archive.File[0].Name)
+	name, content := s.retrieveClusterConfiguration(e, serverJobTimeout)
+	s.Equal(serverConf, content, "%s differs from the node's configuration file", name)
 }
 
 // assertNoClusterConfiguration checks that the server backup at key under storagePath holds no
@@ -321,12 +344,117 @@ func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.S
 	port, err := node.MappedPort(ctx, serverPort)
 	s.Require().NoError(err)
 
-	client, err := as.NewClient(host, int(port.Num()))
-	s.Require().NoError(err)
+	seed := dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}
+	s.grantServerRoles(seed)
+
+	client := s.waitForServerGrants(seed)
 	s.T().Cleanup(client.Close)
+
+	return seed, client
+}
+
+// grantServerRoles gives the admin superuser the roles the suite's own calls need, and creates
+// serverBackupUser. The node accepts logins a moment after it reports ready.
+func (s *ServerBuildSuite) grantServerRoles(seed dto.SeedNode) {
+	var (
+		admin *as.Client
+		err   error
+	)
+	ok := s.eventually(serverStartTimeout, nodePollInterval, func() bool {
+		admin, err = newServerClient(seed, adminUser, adminPassword)
+		return err == nil
+	})
+	s.Require().True(ok, "admin login: %v", err)
+	defer admin.Close()
+
+	s.Require().NoError(admin.GrantRoles(nil, adminUser, serverAdminRoles))
+	s.Require().NoError(admin.CreateUser(nil, serverBackupUser, serverBackupPassword, serverBackupRoles))
+}
+
+// waitForServerGrants polls until the roles grantServerRoles gave are in force, each user logging
+// in afresh, and returns the admin client. The node applies role changes asynchronously.
+func (s *ServerBuildSuite) waitForServerGrants(seed dto.SeedNode) *as.Client {
+	var (
+		admin *as.Client
+		last  error
+	)
+	ok := s.eventually(grantTimeout, grantPollInterval, func() bool {
+		if admin != nil {
+			admin.Close()
+		}
+		admin, last = newServerClient(seed, adminUser, adminPassword)
+		if last != nil {
+			return false
+		}
+		last = serverGrantsInForce(seed, admin)
+
+		return last == nil
+	})
+	s.Require().True(ok, "roles not in force after %s: %v", grantTimeout, last)
+
+	return admin
+}
+
+// serverGrantsInForce checks, with commands that change nothing, that the admin client and a
+// fresh login of serverBackupUser are refused none of the permissions their roles carry.
+func serverGrantsInForce(seed dto.SeedNode, admin *as.Client) error {
+	key, keyErr := as.NewKey(serverNamespace, setName, "grant-check")
+	if keyErr != nil {
+		return keyErr
+	}
+	if _, readErr := admin.Get(nil, key); readErr != nil && !readErr.Matches(types.KEY_NOT_FOUND_ERROR) {
+		return fmt.Errorf("%s read: %w", adminUser, readErr)
+	}
+
+	backupUser, err := newServerClient(seed, serverBackupUser, serverBackupPassword)
+	if err != nil {
+		return fmt.Errorf("%s login: %w", serverBackupUser, err)
+	}
+	defer backupUser.Close()
+
+	for user, client := range map[string]*as.Client{adminUser: admin, serverBackupUser: backupUser} {
+		for _, command := range grantCheckCommands {
+			response, err := requestInfo(client, command)
+			if err != nil {
+				return fmt.Errorf("%s %s: %w", user, command, err)
+			}
+			if strings.Contains(response, roleViolation) {
+				return fmt.Errorf("%s %s: %s", user, command, response)
+			}
+		}
+	}
+
+	return nil
+}
+
+// newServerClient logs in to the node as user.
+func newServerClient(seed dto.SeedNode, user, password string) (*as.Client, error) {
+	policy := as.NewClientPolicy()
+	policy.User = user
+	policy.Password = password
+
+	client, err := as.NewClientWithPolicy(policy, seed.HostName, int(seed.Port))
+	if err != nil {
+		return nil, err
+	}
 	client.DefaultInfoPolicy.Timeout = serverInfoTimeout
 
-	return dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
+	return client, nil
+}
+
+// requestInfo sends an info command to a node of client's cluster.
+func requestInfo(client *as.Client, command string) (string, error) {
+	node, err := client.Cluster().GetRandomNode()
+	if err != nil {
+		return "", err
+	}
+
+	response, err := node.RequestInfo(client.DefaultInfoPolicy, command)
+	if err != nil {
+		return "", err
+	}
+
+	return response[command], nil
 }
 
 // waitForFinishedBackup waits until ABS reports the backup of backupType triggered last as
@@ -627,13 +755,10 @@ func (s *ServerBuildSuite) emptyNamespace(ns string) {
 
 // info sends an info command to the node.
 func (s *ServerBuildSuite) info(command string) string {
-	node, err := s.client.Cluster().GetRandomNode()
+	response, err := requestInfo(s.client, command)
 	s.Require().NoError(err)
 
-	response, err := node.RequestInfo(s.client.DefaultInfoPolicy, command)
-	s.Require().NoError(err)
-
-	return response[command]
+	return response
 }
 
 // backupJobFields returns the fields of the backup-status row of the server backup jobID. The

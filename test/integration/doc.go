@@ -15,8 +15,8 @@
 //	                which shares one plain Aerospike node
 //	secured.go      SecuredClusterSuite: per-test Aerospike nodes with security
 //	                and TLS enabled
-//	serverbuild.go  ServerBuildSuite: a single-node cluster running a locally built
-//	                server, for server-side backup, and MinIO shared with it
+//	serverbuild.go  ServerBuildSuite: a single-node secured cluster running a locally
+//	                built server, for server-side backup, and MinIO shared with it
 //	names.go        the fixed names baseConfig registers (cluster, routine, …)
 //	service.go      env: a running ABS instance, over HTTP or HTTPS
 //	api.go          calls to the ABS REST API: trigger, list, wait, restore

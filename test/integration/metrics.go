@@ -37,7 +37,13 @@ func (s *Suite) metricBackupSuccessEventCount(e *env, backupType model.BackupTyp
 // metricRestoreSuccessEventCount returns restore_events_total{outcome="success"},
 // with a missing series counting as zero.
 func (s *Suite) metricRestoreSuccessEventCount(e *env) int {
-	value, _ := s.restoreSuccessEventCount(e)
+	return s.metricRestoreEventCount(e, outcomeSuccess)
+}
+
+// metricRestoreEventCount returns restore_events_total for outcome, with a missing series counting
+// as zero.
+func (s *Suite) metricRestoreEventCount(e *env, outcome string) int {
+	value, _ := s.restoreEventCount(e, outcome)
 
 	return int(value)
 }
@@ -56,11 +62,16 @@ func (s *Suite) backupEventCount(e *env, backupType model.BackupType, outcome st
 	})
 }
 
-// restoreSuccessEventCount reads restore_events_total{outcome="success"}. Unlike
-// backup events, restore events carry no routine or type labels.
+// restoreSuccessEventCount reads restore_events_total{outcome="success"}.
 func (s *Suite) restoreSuccessEventCount(e *env) (float64, bool) {
+	return s.restoreEventCount(e, outcomeSuccess)
+}
+
+// restoreEventCount reads restore_events_total for outcome. Unlike backup events, restore events
+// carry no routine or type labels.
+func (s *Suite) restoreEventCount(e *env, outcome string) (float64, bool) {
 	return s.metricValue(e, restoreEventsTotalMetric, prommodel.LabelSet{
-		labelOutcome: outcomeSuccess,
+		labelOutcome: prommodel.LabelValue(outcome),
 	})
 }
 

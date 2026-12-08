@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -199,4 +200,42 @@ func (s *Suite) assertListed(e *env, backupType model.BackupType, want dto.Backu
 	}
 
 	s.Require().Failf("backup not listed", "%s backup %q not found", backupType, want.Key)
+}
+
+// assertRestoreFails runs request through POST /v1/restore/full and checks that the job ends
+// FAILURE with an error, counted once in the restore failure metric.
+func (s *Suite) assertRestoreFails(e *env, request dto.RestoreRequest) {
+	failures := s.metricRestoreEventCount(e, outcomeFailure)
+
+	job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/full", request), backupTimeout)
+	s.Equal(dto.RestoreFailure, job.Status)
+	s.NotEmpty(job.Error)
+
+	ok := s.eventually(backupTimeout, pollInterval, func() bool {
+		return s.metricRestoreEventCount(e, outcomeFailure) > failures
+	})
+	s.Require().True(ok, "the failed restore was not counted")
+	s.Equal(failures+1, s.metricRestoreEventCount(e, outcomeFailure))
+}
+
+// backupStored reports whether the folder of the backup at key is in local storage at storagePath.
+// The key names the namespace folder under the backup's data folder.
+func (s *Suite) backupStored(storagePath, key string) bool {
+	_, err := os.Stat(filepath.Join(storagePath, path.Dir(path.Dir(key))))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	s.Require().NoError(err)
+
+	return true
+}
+
+// backupKeys returns the keys of backups, in order.
+func backupKeys(backups []dto.BackupDetails) []string {
+	keys := make([]string, 0, len(backups))
+	for _, backup := range backups {
+		keys = append(keys, backup.Key)
+	}
+
+	return keys
 }
