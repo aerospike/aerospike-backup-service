@@ -22,7 +22,7 @@ on:
         default: backup-restore2
       shards:
         description: Processes the tests are split over
-        default: '4'
+        default: '6'
 
 permissions:
   contents: read
@@ -33,14 +33,10 @@ env:
 
 jobs:
   integration-test:
-    name: Integration test (${{ matrix.shards }} shards, try ${{ matrix.attempt }})
+    name: Integration test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shards: [6, 8, 12, 16, 20]
-        attempt: [1, 2, 3]
+    # A run takes about 7 minutes.
+    timeout-minutes: 20
     steps:
       - name: Harden the runner (Audit all outbound calls)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -119,12 +115,14 @@ jobs:
           echo "ABS_IT_FEATURES_CONF=$RUNNER_TEMP/features.conf" >> "$GITHUB_ENV"
 
       - name: Integration test
-        run: make test-integration INTEGRATION_SHARDS=${{ matrix.shards }}
+        # The slowest tests take about 3 minutes, so more than 6 shards do not end sooner, and
+        # from 12 the 4-CPU runner slows the server enough to fail its timing-sensitive tests.
+        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '6' }} INTEGRATION_TIMEOUT=15m
 
       - name: Upload the shard logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: integration-logs-${{ matrix.shards }}-${{ matrix.attempt }}
+          name: integration-logs
           path: build/target/integration/*.log
           if-no-files-found: ignore
