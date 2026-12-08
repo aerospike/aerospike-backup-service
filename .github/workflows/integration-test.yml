@@ -121,7 +121,7 @@ jobs:
       - name: Integration test
         # 8 shards leave room for more tests: from 12, the 4-CPU runner slows the server enough
         # to fail its timing-sensitive tests.
-        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '8' }} INTEGRATION_TIMEOUT=15m
+        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '8' }} INTEGRATION_TIMEOUT=10m
 
       # The logs hold the server's own log lines, so they are kept a day, and only to read a failure.
       - name: Upload the shard logs
