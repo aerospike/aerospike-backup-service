@@ -14,7 +14,7 @@ import (
 func validConfig() *Config {
 	return &Config{
 		ServiceConfig: ServiceConfig{},
-		BackupRoutines: map[string]*BackupRoutine{
+		BackupRoutines: map[RoutineName]*BackupRoutine{
 			"routine1": {
 				SourceCluster: "cluster1",
 				BackupPolicy:  "policy1",
@@ -115,6 +115,7 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 			change: func(c *Config) {
 				c.BackupRoutines["routine1"].NodeList = []string{"node"}
 				c.BackupPolicies["policy1"].Bandwidth = new(int64(1))
+				c.AerospikeClusters["cluster1"].MaxParallelScans = new(1)
 			},
 		},
 		{
@@ -147,6 +148,17 @@ func TestConfigValidate_ServerMode(t *testing.T) {
 			storage: s3,
 			change:  func(c *Config) { c.BackupRoutines["routine1"].NodeList = []string{"node"} },
 			wantErr: `invalid value validation error: backup routine 'routine1' sets node-list, ` +
+				`which backup-mode "server" does not support`,
+		},
+		{
+			name:    "server mode with cluster options it lacks",
+			mode:    BackupModeServer,
+			storage: s3,
+			change: func(c *Config) {
+				c.AerospikeClusters["cluster1"].MaxParallelScans = new(1)
+				c.AerospikeClusters["cluster1"].PreferRacks = []int{1}
+			},
+			wantErr: `invalid value validation error: cluster 'cluster1' sets max-parallel-scans, prefer-racks, ` +
 				`which backup-mode "server" does not support`,
 		},
 		{

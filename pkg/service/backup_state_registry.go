@@ -237,7 +237,6 @@ func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, rout
 			attr.Error(err), attr.Routine(routine.Name),
 			slog.Duration("duration", duration),
 		)
-		tracker.setLastRun(model.NewNoBackupTime())
 		return err
 	}
 

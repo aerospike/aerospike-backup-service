@@ -32,7 +32,7 @@ type Config struct {
 	// SecretAgents is a map of secret agents used by backup routines (for encryption keys), clusters (for credentials), and storage (for authentication).
 	SecretAgents map[string]*SecretAgent `yaml:"secret-agents,omitempty" json:"secret-agents,omitempty"`
 	// BackupRoutines is a map of backup routines.
-	BackupRoutines map[string]*BackupRoutine `yaml:"backup-routines,omitempty" json:"backup-routines,omitempty"`
+	BackupRoutines map[RoutineName]*BackupRoutine `yaml:"backup-routines,omitempty" json:"backup-routines,omitempty"`
 }
 
 func NewConfigFromModel(m *model.Config) *Config {
@@ -69,9 +69,9 @@ func (c *Config) fromModel(m *model.Config) {
 		c.BackupPolicies[name] = NewBackupPolicyFromModel(p)
 	}
 
-	c.BackupRoutines = make(map[string]*BackupRoutine)
+	c.BackupRoutines = make(map[RoutineName]*BackupRoutine)
 	for name, r := range backupConfig.BackupRoutines {
-		c.BackupRoutines[name] = NewRoutineFromModel(r, m)
+		c.BackupRoutines[RoutineName(name)] = NewRoutineFromModel(r, m)
 	}
 
 	c.SecretAgents = make(map[string]*SecretAgent)
@@ -89,7 +89,7 @@ func (c *Config) Validate() error {
 	}
 
 	for name, routine := range c.BackupRoutines {
-		if err := validateRoutineName(name); err != nil {
+		if err := name.Validate(); err != nil {
 			return err
 		}
 		if err := routine.Validate(); err != nil {
@@ -170,8 +170,8 @@ func (c *Config) validateScanMode() error {
 }
 
 // validateServerMode checks that in the server backup mode every routine backs up to S3 storage,
-// the only storage the server writes to, and that no routine, policy or S3 storage sets an option
-// the server has no equivalent for.
+// the only storage the server writes to, and that no routine, cluster, policy or S3 storage sets
+// an option the server has no equivalent for.
 func (c *Config) validateServerMode() error {
 	for name, routine := range c.BackupRoutines {
 		if storage, ok := c.Storage[routine.Storage]; ok && storage.S3Storage == nil {
@@ -189,6 +189,10 @@ func (c *Config) validateServerMode() error {
 		if err := validateServerChain(routine, policy); err != nil {
 			return fmt.Errorf("backup routine '%s' validation error: %w", name, err)
 		}
+	}
+
+	if err := c.validateServerClusters(); err != nil {
+		return err
 	}
 
 	// The server writes the backups, so only the S3 options it receives apply. ABS's own S3 client
@@ -227,6 +231,21 @@ func (c *Config) validateServerMode() error {
 		}
 		if err := validateServerRate(policy); err != nil {
 			return fmt.Errorf("policy '%s' validation error: %w", name, err)
+		}
+	}
+
+	return nil
+}
+
+// validateServerClusters rejects the cluster options that steer ABS's own scans: in the server
+// backup mode the server reads the records, so they have no effect.
+func (c *Config) validateServerClusters() error {
+	for name, cluster := range c.AerospikeClusters {
+		if err := rejectOptions(fmt.Sprintf("cluster '%s'", name), unsupportedInServerMode,
+			option{"max-parallel-scans", cluster.MaxParallelScans != nil},
+			option{"prefer-racks", len(cluster.PreferRacks) > 0},
+		); err != nil {
+			return err
 		}
 	}
 
@@ -344,7 +363,7 @@ func (c *Config) ToModel() (*model.Config, error) {
 	serviceTimezone := modelConfig.ServiceConfig.GetBackupCommonOrDefault().Timezone
 	// routines must be added after storage, secret agents and policies.
 	for k, v := range c.BackupRoutines {
-		toModel, err := v.ToModel(backupConfig, k, serviceTimezone)
+		toModel, err := v.ToModel(backupConfig, string(k), serviceTimezone)
 		if err != nil {
 			return nil, fmt.Errorf("invalid backup routine %q: %w", k, err)
 		}
@@ -363,34 +382,34 @@ func (c *Config) ToModel() (*model.Config, error) {
 // model.ErrAlreadyExists, and an entity a routine still references model.ErrInUse.
 
 func (c *Config) AddRoutine(name string, routine *BackupRoutine) ([]string, error) {
-	if _, exists := c.BackupRoutines[name]; exists {
+	if _, exists := c.BackupRoutines[RoutineName(name)]; exists {
 		return nil, model.AlreadyExists("routine", name)
 	}
-	c.BackupRoutines[name] = routine
+	c.BackupRoutines[RoutineName(name)] = routine
 
 	return []string{name}, nil
 }
 
 func (c *Config) UpdateRoutine(name string, routine *BackupRoutine) ([]string, error) {
-	if _, exists := c.BackupRoutines[name]; !exists {
+	if _, exists := c.BackupRoutines[RoutineName(name)]; !exists {
 		return nil, model.NotFound("routine", name)
 	}
-	c.BackupRoutines[name] = routine
+	c.BackupRoutines[RoutineName(name)] = routine
 
 	return []string{name}, nil
 }
 
 func (c *Config) DeleteRoutine(name string) ([]string, error) {
-	if _, exists := c.BackupRoutines[name]; !exists {
+	if _, exists := c.BackupRoutines[RoutineName(name)]; !exists {
 		return nil, model.NotFound("routine", name)
 	}
-	delete(c.BackupRoutines, name)
+	delete(c.BackupRoutines, RoutineName(name))
 
 	return []string{name}, nil
 }
 
 func (c *Config) SetRoutineDisabled(name string, disabled bool) ([]string, error) {
-	routine, exists := c.BackupRoutines[name]
+	routine, exists := c.BackupRoutines[RoutineName(name)]
 	if !exists {
 		return nil, model.NotFound("routine", name)
 	}
@@ -501,11 +520,16 @@ func (c *Config) routinesUsingPolicy(name string) []string {
 	return c.routineNames(func(r *BackupRoutine) bool { return r.BackupPolicy == name })
 }
 
+// RoutineNames returns the name of every routine, as the plain strings the model carries.
+func (c *Config) RoutineNames() []string {
+	return c.routineNames(func(*BackupRoutine) bool { return true })
+}
+
 func (c *Config) routineNames(match func(*BackupRoutine) bool) []string {
 	var names []string
 	for name, routine := range c.BackupRoutines {
 		if match(routine) {
-			names = append(names, name)
+			names = append(names, string(name))
 		}
 	}
 

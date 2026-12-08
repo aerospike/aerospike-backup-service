@@ -1932,6 +1932,7 @@ const docTemplate = `{
                 "max-parallel-scans": {
                     "description": "Specifies the maximum number of parallel scans allowed across the cluster.\nThis property helps reduce the load on the cluster and is shared among all backups using the cluster.\nDefault: unlimited.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 100
                 },
@@ -1941,6 +1942,7 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "seed-nodes": {
