@@ -64,8 +64,15 @@ published image, so the suite starts a single-node cluster from a locally built 
 
 - `ABS_IT_ASD_BINARY`: the `asd` binary, built for Linux on the Docker host's architecture.
   Default: `~/work/aerospike-server/target/Linux-<arch>/bin/asd`.
+- `ABS_IT_SERVER_IMAGE`: an image of a server branch with server-side backup, started instead of
+  the `asd` binary.
 - `ABS_IT_FEATURES_CONF`: the Enterprise feature key file.
   Default: `~/work/aerospike-server-enterprise/etc/features.conf`.
+
+The other suites start `aerospike/aerospike-server-enterprise:8.1`, or the image
+`ABS_IT_AEROSPIKE_IMAGE` names. On pull requests, the `Integration test` workflow runs every suite
+against unreleased server images from JFrog: the nightly master build and the newest build of the
+server-side backup branch.
 
 A restore goes into the cluster the backup came from, so a test changes or empties the namespace
 between the backup and the restore: the restore shows in what it changes. Each check a scan

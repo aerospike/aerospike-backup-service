@@ -1,17 +1,17 @@
-name: Integration test (server builds)
+name: Integration test
 
 # Runs the integration tests against unreleased Aerospike server images in JFrog: the stock nodes
 # start the nightly master build, and the server-side backup suite starts the newest build of the
 # server branch that has server-side backup. The images are private: the job pulls them with a
-# JFrog token it gets over OIDC, which GitHub does not grant to pull requests from forks, so the
-# workflow runs on a schedule and by hand.
+# JFrog token it gets over OIDC, which GitHub does not grant to pull requests from forks. Those
+# run against the published image, without the server-side backup suite.
 
 on:
-  schedule:
-    # Weekdays, after the server's nightly master build lands at about 04:45 UTC.
-    - cron: '0 6 * * 1-5'
-  push:
-    branches: [BKRS-XXX-nightly-jfrog-server]
+  pull_request:
+    branches:
+      - dev
+      - main
+      - 'v[0-9]+'
   workflow_dispatch:
     inputs:
       aerospike-tag:
@@ -30,6 +30,7 @@ permissions:
 
 env:
   IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-dev-local/aerospike-server-enterprise
+  PRIVATE_IMAGES: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
   integration-test:
@@ -65,6 +66,7 @@ jobs:
             go-integration-${{ runner.os }}-
 
       - name: Login to JFrog
+        if: env.PRIVATE_IMAGES == 'true'
         uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
         env:
           JF_URL: ${{ vars.JF_ARTIFACTORY_URL }}
@@ -74,6 +76,7 @@ jobs:
           oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
 
       - name: Pick the server images
+        if: env.PRIVATE_IMAGES == 'true'
         env:
           REGISTRY: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}
           AEROSPIKE_TAG: ${{ inputs.aerospike-tag || 'latest' }}
@@ -108,6 +111,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write the feature key
+        if: env.PRIVATE_IMAGES == 'true'
         env:
           FEATURES_CONF: ${{ secrets.FEATURES_CONF }}
         run: |
@@ -119,10 +123,12 @@ jobs:
         # from 12 the 4-CPU runner slows the server enough to fail its timing-sensitive tests.
         run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '6' }} INTEGRATION_TIMEOUT=15m
 
+      # The logs hold the server's own log lines, so they are kept a day, and only to read a failure.
       - name: Upload the shard logs
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-logs
           path: build/target/integration/*.log
           if-no-files-found: ignore
+          retention-days: 1
