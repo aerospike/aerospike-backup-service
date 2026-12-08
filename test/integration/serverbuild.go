@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -368,18 +369,6 @@ func (s *ServerBuildSuite) waitForLastBackup(e *env, backupType model.BackupType
 	s.Require().True(ok, "last %s backup is %v, want %s", backupType, last, want)
 }
 
-// routineState reads the state of the routine baseConfig creates through
-// GET /v1/backups/currentBackup.
-func (s *ServerBuildSuite) routineState(e *env) dto.RoutineState {
-	status, body := s.do(e, http.MethodGet, fmt.Sprintf("%s/v1/backups/currentBackup/%s", e.baseURL, routineName), nil)
-	s.Require().Equal(http.StatusOK, status, "routine state: %s", body)
-
-	var state dto.RoutineState
-	s.Require().NoError(decoder.Deserialize(&state, bytes.NewReader(body), decoder.JSON))
-
-	return state
-}
-
 // assertProgressClimbs polls the running backup of backupType until it ends, and checks what the
 // polls saw: a percentage that never fell and passed the server's base scan range (the first
 // half), records done that never fell, the namespace's server job listed while it ran, a record
@@ -707,6 +696,39 @@ func statusRows(response string) map[string]map[string]string {
 	}
 
 	return rows
+}
+
+// registerUDF registers the Lua UDF name with content.
+func (s *ServerBuildSuite) registerUDF(name, content string) {
+	task, err := s.client.RegisterUDF(nil, []byte(content), name, as.LUA)
+	s.Require().NoError(err)
+	s.Require().NoError(<-task.OnComplete())
+}
+
+// removeUDF removes the UDF name.
+func (s *ServerBuildSuite) removeUDF(name string) {
+	task, err := s.client.RemoveUDF(nil, name)
+	s.Require().NoError(err)
+	s.Require().NoError(<-task.OnComplete())
+}
+
+// udfContent polls until the node has the UDF name, and returns its content.
+func (s *ServerBuildSuite) udfContent(name string) string {
+	command := "udf-get:filename=" + name
+
+	var response string
+	ok := s.eventually(serverInfoTimeout, pollInterval, func() bool {
+		response = s.info(command)
+		return strings.Contains(response, "content=")
+	})
+	s.Require().True(ok, "%s: %s", command, response)
+
+	_, encoded, _ := strings.Cut(response, "content=")
+	encoded, _, _ = strings.Cut(encoded, ";")
+	content, err := base64.StdEncoding.DecodeString(encoded)
+	s.Require().NoError(err)
+
+	return string(content)
 }
 
 // indexes returns the info response describing the secondary indexes of serverNamespace.

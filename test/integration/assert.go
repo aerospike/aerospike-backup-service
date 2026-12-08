@@ -3,7 +3,12 @@
 package integration
 
 import (
+	"errors"
+	"io/fs"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
@@ -156,6 +161,27 @@ func (s *Suite) assertMetricLastSuccessfulBackup(e *env, backupType model.Backup
 	})
 	s.Require().True(ok, "metric %q routine=%q type=%q: found=%t, got %d, want %d after %s",
 		lastSuccessfulBackupTimestampMetric, routineName, backupType, found, int64(value), want.Unix(), backupTimeout)
+}
+
+// fullBackupStartedAfter reports whether local storage at storagePath holds a full backup folder of
+// routine, finished or not, whose epoch-millisecond name is after `after`.
+func (s *Suite) fullBackupStartedAfter(storagePath, routine string, after time.Time) bool {
+	entries, err := os.ReadDir(filepath.Join(storagePath, routine, "backup"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	s.Require().NoError(err)
+
+	for _, entry := range entries {
+		millis, err := strconv.ParseInt(entry.Name(), 10, 64)
+		s.Require().NoError(err, "full backup folder %s", entry.Name())
+
+		if time.UnixMilli(millis).After(after) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (s *Suite) assertListed(e *env, backupType model.BackupType, want dto.BackupDetails) {

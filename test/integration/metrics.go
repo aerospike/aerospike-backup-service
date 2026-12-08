@@ -21,8 +21,10 @@ const (
 	labelType    = "type"
 	labelOutcome = "outcome"
 
-	outcomeSuccess = "success"
-	outcomeFailure = "failure"
+	outcomeSuccess  = "success"
+	outcomeFailure  = "failure"
+	outcomeCanceled = "canceled"
+	outcomeRetry    = "retry"
 )
 
 // metricBackupSuccessEventCount returns backup_events_total{outcome="success"} for
