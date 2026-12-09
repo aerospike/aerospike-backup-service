@@ -121,7 +121,7 @@ func (env *testRestoreEnv) expectSuccessfulClientInteraction(
 	client.EXPECT().InfoClient().Return(env.infoGetter).AnyTimes()
 
 	env.mockClientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetClient(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil).
 		AnyTimes()
 

@@ -65,10 +65,10 @@ func (s *S3Storage) Validate() error {
 		return errors.New("secret-access-key is set but access-key-id is missing")
 	}
 	if s.MinPartSize != nil && *s.MinPartSize < s3MinUploadPartSize {
-		return errValidationInvalidValue("min-part-size", s.MinPartSize, "at least 5MiB")
+		return errValidationInvalidValue("min-part-size", *s.MinPartSize, "at least 5MiB")
 	}
-	if s.MaxConnsPerHost != nil && *s.MaxConnsPerHost < 0 {
-		return errValidationNegative("max-async-connections", *s.MaxConnsPerHost)
+	if err := validateNonNegative("max-async-connections", s.MaxConnsPerHost); err != nil {
+		return err
 	}
 	if err := s.S3LogLevel.Validate(); err != nil {
 		return err

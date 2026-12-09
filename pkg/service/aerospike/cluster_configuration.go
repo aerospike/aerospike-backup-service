@@ -46,7 +46,7 @@ func (s *clusterConfigSource) NodeConfigs(
 	clusterCfg *model.AerospikeCluster,
 	logger *slog.Logger,
 ) ([]asconfig.DotConf, error) {
-	client, err := s.clientManager.GetClient(ctx, clusterCfg, nil, logger)
+	client, err := s.clientManager.GetClient(ctx, clusterCfg, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)
 	}

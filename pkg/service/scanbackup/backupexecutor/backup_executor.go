@@ -59,7 +59,7 @@ func NewBackupExecutor(clientManager aerospike.ClientManager, operations storage
 }
 
 // Run starts a scan backup of one namespace.
-// scanLimiter is an optional per-routine scan limiter that limits parallel scans
+// scanLimiter is the per-routine scan limiter that limits parallel scans
 // within a single routine run, providing fair resource allocation across routines.
 func (r *BackupExecutor) Run(
 	ctx context.Context,
@@ -70,7 +70,7 @@ func (r *BackupExecutor) Run(
 	scanLimiter syncutil.Limiter,
 	logger *slog.Logger,
 ) (BackupHandler, error) {
-	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, scanLimiter, logger)
+	client, err := r.clientManager.GetScanClient(ctx, routine.SourceCluster, scanLimiter, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)
 	}

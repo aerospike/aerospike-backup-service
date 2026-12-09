@@ -81,11 +81,7 @@ func (a *AerospikeCluster) Validate() error {
 		}
 	}
 
-	if a.MaxParallelScans != nil && *a.MaxParallelScans < 1 {
-		return errValidationNonPositive("max-parallel-scans", *a.MaxParallelScans)
-	}
-
-	return nil
+	return validatePositive("max-parallel-scans", a.MaxParallelScans)
 }
 
 // validateSeedNodesTLSConsistency ensures that if any seed node has TLS configuration,
