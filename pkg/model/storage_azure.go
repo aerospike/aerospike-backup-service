@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 // AzureStorage represents the configuration for Azure Blob storage.
@@ -60,17 +62,9 @@ type AzureADAuth struct {
 func (*AzureADAuth) azureAuth() {}
 
 func (s *AzureStorage) GetStorageClass() StorageClass {
-	if s.StorageClass == nil {
-		return StorageClass{}
-	}
-
-	return *s.StorageClass
+	return ptr.ValueOrZero(s.StorageClass)
 }
 
 func (s *AzureStorage) GetPartSizeOrDefault() int {
-	if s.MinPartSize != nil {
-		return *s.MinPartSize
-	}
-
-	return DefaultPartSize
+	return ptr.ValueOr(s.MinPartSize, DefaultPartSize)
 }

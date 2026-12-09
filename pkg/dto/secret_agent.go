@@ -138,8 +138,8 @@ func (s *SecretAgent) validate() error {
 		return errValidationEmptyField("connection-type")
 	}
 
-	if s.Timeout != nil && *s.Timeout < 0 {
-		return errValidationNegative("timeout", *s.Timeout)
+	if err := validateNonNegative("timeout", s.Timeout); err != nil {
+		return err
 	}
 
 	if err := s.Validate(); err != nil {
