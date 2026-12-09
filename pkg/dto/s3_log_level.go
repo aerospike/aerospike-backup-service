@@ -30,11 +30,7 @@ var s3LogLevels = []S3LogLevel{
 
 // Validate checks that the S3 log level is supported.
 func (l S3LogLevel) Validate() error {
-	if _, ok := canonicalEnum(l, s3LogLevels); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("s3-log-level", l, s3LogLevels)
+	return validateEnum("s3-log-level", l, s3LogLevels)
 }
 
 // ToModel converts the DTO S3 log level to the model type.

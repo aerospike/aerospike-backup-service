@@ -16,18 +16,10 @@ type nameValidator struct {
 }
 
 func newNameValidator(s string) *nameValidator {
-	if s != "" {
-		return &nameValidator{s}
-	}
-
-	return nil
+	return &nameValidator{filter: s}
 }
 
 func (n *nameValidator) Run(path string) error {
-	if n == nil || len(n.filter) == 0 {
-		return nil
-	}
-
 	if strings.HasSuffix(path, n.filter) {
 		return nil
 	}

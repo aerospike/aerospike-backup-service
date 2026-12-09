@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -119,9 +120,9 @@ func TestDualLimiter_Release_IsSymmetric(t *testing.T) {
 	assert.True(t, l2.TryAcquire(5), "l2 was not fully released")
 }
 
-func TestDualLimiter_Acquire_NilL1(t *testing.T) {
+func TestDualLimiter_Acquire_NoLimitL1(t *testing.T) {
 	l2 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(nil, l2)
+	dl := NewDualLimiter(NoLimit{}, l2)
 
 	err := dl.Acquire(t.Context(), 3)
 	require.NoError(t, err)
@@ -133,9 +134,9 @@ func TestDualLimiter_Acquire_NilL1(t *testing.T) {
 	assert.True(t, l2.TryAcquire(5), "l2 should be fully released")
 }
 
-func TestDualLimiter_Acquire_NilL2(t *testing.T) {
+func TestDualLimiter_Acquire_NoLimitL2(t *testing.T) {
 	l1 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(l1, nil)
+	dl := NewDualLimiter(l1, NoLimit{})
 
 	err := dl.Acquire(t.Context(), 3)
 	require.NoError(t, err)
@@ -147,8 +148,8 @@ func TestDualLimiter_Acquire_NilL2(t *testing.T) {
 	assert.True(t, l1.TryAcquire(5), "l1 should be fully released")
 }
 
-func TestDualLimiter_Acquire_BothNil(t *testing.T) {
-	dl := NewDualLimiter(nil, nil)
+func TestDualLimiter_Acquire_BothNoLimit(t *testing.T) {
+	dl := NewDualLimiter(NoLimit{}, NoLimit{})
 
 	err := dl.Acquire(t.Context(), 100)
 	require.NoError(t, err)
@@ -157,9 +158,9 @@ func TestDualLimiter_Acquire_BothNil(t *testing.T) {
 	dl.Release(100)
 }
 
-func TestDualLimiter_TryAcquire_NilL1(t *testing.T) {
+func TestDualLimiter_TryAcquire_NoLimitL1(t *testing.T) {
 	l2 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(nil, l2)
+	dl := NewDualLimiter(NoLimit{}, l2)
 
 	success := dl.TryAcquire(3)
 	assert.True(t, success)
@@ -170,9 +171,9 @@ func TestDualLimiter_TryAcquire_NilL1(t *testing.T) {
 	dl.Release(3)
 }
 
-func TestDualLimiter_TryAcquire_NilL2(t *testing.T) {
+func TestDualLimiter_TryAcquire_NoLimitL2(t *testing.T) {
 	l1 := semaphore.NewWeighted(5)
-	dl := NewDualLimiter(l1, nil)
+	dl := NewDualLimiter(l1, NoLimit{})
 
 	success := dl.TryAcquire(3)
 	assert.True(t, success)
@@ -183,11 +184,73 @@ func TestDualLimiter_TryAcquire_NilL2(t *testing.T) {
 	dl.Release(3)
 }
 
-func TestDualLimiter_TryAcquire_BothNil(t *testing.T) {
-	dl := NewDualLimiter(nil, nil)
+func TestDualLimiter_TryAcquire_BothNoLimit(t *testing.T) {
+	dl := NewDualLimiter(NoLimit{}, NoLimit{})
 
 	success := dl.TryAcquire(100)
 	assert.True(t, success)
 
 	dl.Release(100)
+}
+
+// Acquire queues on a held semaphore at once when it is the first limiter, and after a back-off
+// when NoLimit is.
+func TestDualLimiter_Acquire_NoLimitContended(t *testing.T) {
+	tests := []struct {
+		name     string
+		limiter  func(sem Limiter) *DualLimiter
+		backsOff bool
+	}{
+		{
+			name:    "semaphore first",
+			limiter: func(sem Limiter) *DualLimiter { return NewDualLimiter(sem, NoLimit{}) },
+		},
+		{
+			name:     "no limit first",
+			limiter:  func(sem Limiter) *DualLimiter { return NewDualLimiter(NoLimit{}, sem) },
+			backsOff: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name+" acquires after release", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sem := NewRandomSemaphore(1)
+				require.True(t, sem.TryAcquire(1))
+				dl := tt.limiter(sem)
+
+				acquired := make(chan error, 1)
+				go func() { acquired <- dl.Acquire(t.Context(), 1) }()
+				synctest.Wait()
+
+				start := time.Now()
+				sem.Release(1)
+				require.NoError(t, <-acquired)
+				assert.Equal(t, tt.backsOff, time.Since(start) > 0)
+
+				assert.False(t, sem.TryAcquire(1), "the semaphore should be held")
+				dl.Release(1)
+				assert.True(t, sem.TryAcquire(1), "the semaphore should be released")
+			})
+		})
+
+		t.Run(tt.name+" stops on cancel", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sem := NewRandomSemaphore(1)
+				require.True(t, sem.TryAcquire(1))
+				dl := tt.limiter(sem)
+
+				ctx, cancel := context.WithCancel(t.Context())
+				acquired := make(chan error, 1)
+				go func() { acquired <- dl.Acquire(ctx, 1) }()
+				synctest.Wait()
+
+				cancel()
+				require.ErrorIs(t, <-acquired, context.Canceled)
+
+				sem.Release(1)
+				assert.True(t, sem.TryAcquire(1), "the canceled Acquire should hold nothing")
+			})
+		})
+	}
 }

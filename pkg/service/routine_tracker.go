@@ -35,10 +35,11 @@ type routineTracker struct {
 // newRoutineTracker creates a new, initialized tracker.
 func newRoutineTracker() *routineTracker {
 	return &routineTracker{
-		scanDone: make(chan struct{}), // open = blocks until first scan completes
-		handlers: make(map[model.BackupType]RoutineBackupHandler),
-		lastRun:  model.NewNoBackupTime(),
-		lastJobs: make(map[model.BackupType][]model.ServerBackupJob),
+		scanDone:   make(chan struct{}), // open = blocks until first scan completes
+		handlers:   make(map[model.BackupType]RoutineBackupHandler),
+		lastRun:    model.NewNoBackupTime(),
+		lastJobs:   make(map[model.BackupType][]model.ServerBackupJob),
+		scanCancel: func() {},
 	}
 }
 
@@ -141,9 +142,7 @@ func (t *routineTracker) setScanCancel(cancel context.CancelFunc) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.scanCancel != nil {
-		t.scanCancel()
-	}
+	t.scanCancel()
 	t.scanCancel = cancel
 }
 
@@ -152,10 +151,8 @@ func (t *routineTracker) cancelScan() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.scanCancel != nil {
-		t.scanCancel()
-		t.scanCancel = nil
-	}
+	t.scanCancel()
+	t.scanCancel = func() {}
 }
 
 // beginScan prepares the tracker for a new storage scan.
