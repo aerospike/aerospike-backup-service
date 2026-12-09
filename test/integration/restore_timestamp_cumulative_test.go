@@ -36,7 +36,7 @@ func (s *BackupSuite) TestRestoreByTimestampCumulativeWorkflow() {
 
 		s.assertBackupDetails(incrBackup1, 1)
 		s.assertIncrementalBackupListed(e, incrBackup1)
-		s.Greater(incrBackup1.Created.UnixMilli(), fullBackup.Created.UnixMilli())
+		s.Greater(incrBackup1.Created, fullBackup.Created)
 	})
 
 	s.Run("incremental_2", func() {
@@ -49,7 +49,7 @@ func (s *BackupSuite) TestRestoreByTimestampCumulativeWorkflow() {
 
 		s.assertBackupDetails(incrBackup2, 2)
 		s.assertIncrementalBackupListed(e, incrBackup2)
-		s.Greater(incrBackup2.Created.UnixMilli(), incrBackup1.Created.UnixMilli())
+		s.Greater(incrBackup2.Created, incrBackup1.Created)
 	})
 
 	s.Run("restore_by_timestamp", func() {
