@@ -14,9 +14,9 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// markScanDone completes a history scan with the production startScan handshake so
-// getState does not block. Tests that do not exercise storage
-// scans call this instead of SynchroniseBackupHistory.
+// markScanDone completes a history scan with the production startScan handshake so getState
+// does not block. Tests that do not exercise storage scans call this instead of
+// SynchroniseBackupHistory.
 func (t *routineTracker) markScanDone() {
 	_, done := t.startScan(context.Background())
 	done()
@@ -196,7 +196,7 @@ func TestSetLastRun(t *testing.T) {
 	tracker.markScanDone()
 
 	backupTime := model.NewFullBackupTime(time.Now())
-	tracker.setLastRun(backupTime)
+	require.True(t, tracker.setLastRun(t.Context(), backupTime))
 
 	snapshot, err := tracker.getState(1 * time.Second)
 	require.NoError(t, err)
@@ -208,27 +208,26 @@ func TestStartScan_CancelsPreviousScan(t *testing.T) {
 	tracker := newRoutineTracker()
 
 	ctx1, done1 := tracker.startScan(t.Context())
+	defer done1()
 	ctx2, done2 := tracker.startScan(t.Context())
+	defer done2()
+
 	require.ErrorIs(t, ctx1.Err(), context.Canceled)
 	require.NoError(t, ctx2.Err())
-
-	done2()
-	require.ErrorIs(t, ctx2.Err(), context.Canceled)
-	done1()
 }
 
 func TestSetLastRun_KeepsScanCancel(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 
-	ctx, done := tracker.startScan(t.Context())
-	defer done()
+	ctx1, done1 := tracker.startScan(t.Context())
+	defer done1()
 
 	// An older scan storing its result must not take the newer scan's handle with it.
-	tracker.setLastRun(model.NewNoBackupTime())
+	tracker.setLastRun(ctx1, model.NewNoBackupTime())
 	_, done2 := tracker.startScan(t.Context())
 	defer done2()
-	require.ErrorIs(t, ctx.Err(), context.Canceled)
+	require.ErrorIs(t, ctx1.Err(), context.Canceled)
 }
 
 func TestFinishScan_Idempotency(t *testing.T) {
@@ -250,7 +249,7 @@ func TestStartScan_ConcurrentNoDoubleClose(t *testing.T) {
 	for range 2000 {
 		tracker := newRoutineTracker()
 
-		// Scan 1 has started and not finished.
+		// Scan 1 has started; its done is still pending.
 		_, done1 := tracker.startScan(t.Context())
 
 		var wg sync.WaitGroup

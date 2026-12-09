@@ -2,6 +2,8 @@ package model
 
 import (
 	"time"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 // RestorePolicy represents a policy for the restore operation.
@@ -84,31 +86,19 @@ func (p *RestorePolicy) GetRetryPolicyOrDefault() *RetryPolicy {
 // IsUniqueOrDefault reports whether the restore creates records only (CREATE_ONLY), leaving
 // existing ones as they are.
 func (p *RestorePolicy) IsUniqueOrDefault() bool {
-	if p.Unique != nil {
-		return *p.Unique
-	}
-	return *defaultConfig.restorePolicy.Unique
+	return ptr.ValueOr(p.Unique, *defaultConfig.restorePolicy.Unique)
 }
 
 func (p *RestorePolicy) GetParallelOrDefault() int {
-	if p.Parallel != nil {
-		return *p.Parallel
-	}
-	return *defaultConfig.restorePolicy.Parallel
+	return ptr.ValueOr(p.Parallel, *defaultConfig.restorePolicy.Parallel)
 }
 
 func (p *RestorePolicy) GetMaxAsyncBatchesOrDefault() int {
-	if p.MaxAsyncBatches != nil {
-		return *p.MaxAsyncBatches
-	}
-	return *defaultConfig.restorePolicy.MaxAsyncBatches
+	return ptr.ValueOr(p.MaxAsyncBatches, *defaultConfig.restorePolicy.MaxAsyncBatches)
 }
 
 func (p *RestorePolicy) GetBatchSizeOrDefault() int {
-	if p.BatchSize != nil {
-		return *p.BatchSize
-	}
-	return *defaultConfig.restorePolicy.BatchSize
+	return ptr.ValueOr(p.BatchSize, *defaultConfig.restorePolicy.BatchSize)
 }
 
 func (p *RestorePolicy) GetSocketTimeoutOrDefault() time.Duration {

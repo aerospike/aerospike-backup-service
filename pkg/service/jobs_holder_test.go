@@ -272,27 +272,17 @@ func TestRestoreJobsHolder_GetFilteredJobs(t *testing.T) {
 	})
 }
 
-// A job id the holder does not know is reported as a JobNotFoundError, which the HTTP layer
+// A job id the holder does not know is reported as model.ErrNotFound, which the HTTP layer
 // answers with 404.
 func TestRestoreJobsHolder_UnknownJob(t *testing.T) {
 	t.Parallel()
 	holder := NewRestoreJobsHolder()
 
-	var notFound *JobNotFoundError
-
 	_, err := holder.JobStatus(42)
-	require.ErrorAs(t, err, &notFound)
-	assert.Equal(t, model.RestoreJobID(42), notFound.JobID)
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.ErrorContains(t, err, "42")
 
-	require.ErrorAs(t, holder.CancelRestore(42), &notFound)
-}
-
-func TestJobNotFoundError_Error(t *testing.T) {
-	t.Parallel()
-
-	err := NewJobNotFoundError(model.RestoreJobID(42))
-
-	assert.Equal(t, "restore job with ID 42 not found", err.Error())
+	require.ErrorIs(t, holder.CancelRestore(42), model.ErrNotFound)
 }
 
 func TestSumRestoreRuns(t *testing.T) {

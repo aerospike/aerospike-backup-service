@@ -55,6 +55,50 @@ func TestAerospikeCluster_Hash(t *testing.T) {
 		require.NotEqual(t, base.Hash(), other.Hash())
 	})
 
+	t.Run("equal values behind distinct pointers produce equal hash", func(t *testing.T) {
+		t.Parallel()
+
+		other := *base
+		other.ConnTimeout = new(*base.ConnTimeout)
+		other.UseServicesAlternate = new(*base.UseServicesAlternate)
+		other.MaxParallelScans = new(*base.MaxParallelScans)
+
+		require.Equal(t, base.Hash(), other.Hash())
+	})
+
+	t.Run("different pointed-to value produces different hash", func(t *testing.T) {
+		t.Parallel()
+
+		other := *base
+		other.MaxParallelScans = new(20)
+
+		require.NotEqual(t, base.Hash(), other.Hash())
+	})
+
+	t.Run("unset differs from zero", func(t *testing.T) {
+		t.Parallel()
+
+		unset := *base
+		unset.UseServicesAlternate = nil
+		zero := *base
+		zero.UseServicesAlternate = new(false)
+
+		require.NotEqual(t, unset.Hash(), zero.Hash())
+	})
+
+	t.Run("equal Secret Agent values behind distinct pointers produce equal hash", func(t *testing.T) {
+		t.Parallel()
+
+		agent := func() *SecretAgent {
+			return &SecretAgent{Address: "agent", Port: NewPort(3005), Timeout: new(1000), IsBase64: new(true)}
+		}
+		first, second := *base, *base
+		first.Credentials = &Credentials{User: "user", SecretAgent: agent()}
+		second.Credentials = &Credentials{User: "user", SecretAgent: agent()}
+
+		require.Equal(t, first.Hash(), second.Hash())
+	})
+
 	t.Run("nil cluster", func(t *testing.T) {
 		t.Parallel()
 
