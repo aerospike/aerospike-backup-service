@@ -77,13 +77,8 @@ func (s *BackupScheduler) ScheduleRoutines(routines []*model.BackupRoutine) {
 
 // scheduleRoutineBackups registers the full cron job and, when configured, the incremental cron job for one routine.
 func (s *BackupScheduler) scheduleRoutineBackups(routine *model.BackupRoutine) error {
-	fullJob := quartz.NewJobDetail(
-		newBackupJob(s.orchestrator, routine, model.BackupTypeFull),
-		jobKey(routine.Name, model.BackupTypeFull),
-	)
-
-	if err := s.scheduleCronJob(routine.FullSchedule(), fullJob); err != nil {
-		return fmt.Errorf("failed to schedule full backup: %w", err)
+	if err := s.scheduleCronJob(routine, model.BackupTypeFull, routine.FullSchedule()); err != nil {
+		return err
 	}
 
 	if !routine.HasIncrementalSchedule() {
@@ -91,35 +86,30 @@ func (s *BackupScheduler) scheduleRoutineBackups(routine *model.BackupRoutine) e
 		return nil
 	}
 
-	incrementalJob := quartz.NewJobDetail(
-		newBackupJob(s.orchestrator, routine, model.BackupTypeIncremental),
-		jobKey(routine.Name, model.BackupTypeIncremental),
-	)
-	if err := s.scheduleCronJob(routine.IncrementalSchedule(), incrementalJob); err != nil {
-		return fmt.Errorf("failed to schedule incremental backup: %w", err)
-	}
-
-	return nil
+	return s.scheduleCronJob(routine, model.BackupTypeIncremental, routine.IncrementalSchedule())
 }
 
-// scheduleCronJob attaches a cron trigger to jobDetail and schedules it on the underlying Quartz scheduler.
-func (s *BackupScheduler) scheduleCronJob(schedule model.Schedule, jobDetail *quartz.JobDetail) error {
+// scheduleCronJob schedules a backup of type bt for routine on the underlying Quartz scheduler.
+func (s *BackupScheduler) scheduleCronJob(
+	routine *model.BackupRoutine, bt model.BackupType, schedule model.Schedule,
+) error {
 	cronTrigger, err := quartz.NewCronTriggerWithLoc(schedule.Cron, schedule.Location)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
 	}
 
 	fireTime, err := cronTrigger.NextFireTime(time.Now().UnixNano())
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
 	}
-	if job, ok := jobDetail.Job().(*backupJob); ok {
-		job.logger.Info("Schedule", slog.Any("nextRun", time.Unix(0, fireTime)))
-	} else {
-		slog.Warn("Unexpected job type", slog.Any("job", jobDetail))
+	slog.Info("Schedule", attr.Routine(routine.Name), slog.Any("type", bt), slog.Any("nextRun", time.Unix(0, fireTime)))
+
+	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine, bt), jobKey(routine.Name, bt))
+	if err := s.scheduler.ScheduleJob(jobDetail, cronTrigger); err != nil {
+		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
 	}
 
-	return s.scheduler.ScheduleJob(jobDetail, cronTrigger)
+	return nil
 }
 
 // TriggerAdHocFullBackup schedules a one-off full backup for routineName.

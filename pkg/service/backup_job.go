@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/reugn/go-quartz/quartz"
 )
@@ -17,7 +15,6 @@ type backupJob struct {
 	orchestrator BackupOrchestrator
 	routine      *model.BackupRoutine
 	backupType   model.BackupType
-	logger       *slog.Logger
 }
 
 var _ quartz.Job = (*backupJob)(nil)
@@ -47,6 +44,5 @@ func newBackupJob(orchestrator BackupOrchestrator, routine *model.BackupRoutine,
 		orchestrator: orchestrator,
 		routine:      routine,
 		backupType:   bt,
-		logger:       slog.Default().With(attr.Routine(routine.Name), slog.Any("type", bt)),
 	}
 }
