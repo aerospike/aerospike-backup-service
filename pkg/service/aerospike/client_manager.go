@@ -70,9 +70,9 @@ type managedClient struct {
 // only place mu is taken: the manager stores entries in the map and removes the ones that
 // report they closed.
 type clientInfo struct {
-	key         uint64
-	cluster     *model.AerospikeCluster
-	scanLimiter syncutil.Limiter
+	key            uint64
+	cluster        *model.AerospikeCluster
+	clusterLimiter syncutil.Limiter
 
 	// mu protects the fields below.
 	mu         sync.Mutex
@@ -85,9 +85,9 @@ type clientInfo struct {
 }
 
 func newClientInfo(key uint64, cluster *model.AerospikeCluster) *clientInfo {
-	info := &clientInfo{key: key, cluster: cluster, scanLimiter: syncutil.NoLimit{}}
+	info := &clientInfo{key: key, cluster: cluster, clusterLimiter: syncutil.NoLimit{}}
 	if cluster.MaxParallelScans != nil {
-		info.scanLimiter = semaphore.NewWeighted(int64(*cluster.MaxParallelScans))
+		info.clusterLimiter = semaphore.NewWeighted(int64(*cluster.MaxParallelScans))
 	}
 
 	return info
@@ -165,7 +165,9 @@ func (info *clientInfo) newBackupClient(
 	options := []backup.ClientOpt{
 		backup.WithInfoPolicies(as.NewInfoPolicy(), model.InfoRetryPolicy),
 		backup.WithLogger(logger),
-		backup.WithScanLimiter(syncutil.NewDualLimiter(info.scanLimiter, localLimiter)),
+		// localLimiter goes first: Acquire blocks on its first limiter and backs off when the
+		// second is taken, so a NoLimit cluster limiter must not lead.
+		backup.WithScanLimiter(syncutil.NewDualLimiter(localLimiter, info.clusterLimiter)),
 	}
 
 	return factory.NewBackupClient(info.aeroClient, options...)

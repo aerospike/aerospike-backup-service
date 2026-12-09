@@ -15,7 +15,7 @@ type DualLimiter struct {
 }
 
 // NewDualLimiter creates a new DualLimiter that requires acquiring from both
-// l1 and l2 before proceeding. Either can be nil.
+// l1 and l2 before proceeding.
 func NewDualLimiter(l1, l2 Limiter) *DualLimiter {
 	return &DualLimiter{l1: l1, l2: l2}
 }
