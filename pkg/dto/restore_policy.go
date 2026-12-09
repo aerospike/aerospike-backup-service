@@ -121,23 +121,6 @@ type TimestampRestorePolicy struct {
 // maxInflightLimit is the highest max-inflight the server accepts.
 const maxInflightLimit = 100000
 
-// validateWriteLimits checks the options that limit the restore's writes.
-func (p *BaseRestorePolicy) validateWriteLimits() error {
-	if err := errors.Join(
-		validatePositive("max-async-batches", p.MaxAsyncBatches),
-		validatePositive("batch-size", p.BatchSize),
-		validatePositive("tps", p.Tps),
-		validatePositive("max-inflight", p.MaxInflight),
-	); err != nil {
-		return err
-	}
-	if p.MaxInflight != nil && *p.MaxInflight > maxInflightLimit {
-		return errValidationExceed("max-inflight", *p.MaxInflight, maxInflightLimit)
-	}
-
-	return nil
-}
-
 // Validate validates the base restore policy.
 //
 
@@ -153,10 +136,13 @@ func (p *BaseRestorePolicy) Validate() error {
 		validatePositive("parallel", p.Parallel),
 		validateNonNegative("total-timeout", p.TotalTimeout),
 		validateNonNegative("socket-timeout", p.SocketTimeout),
+		validatePositive("max-async-batches", p.MaxAsyncBatches),
+		validatePositive("batch-size", p.BatchSize),
+		validatePositive("tps", p.Tps),
+		validatePositive("max-inflight", p.MaxInflight),
+		validateAtMost("max-inflight", p.MaxInflight, maxInflightLimit),
+		validateNonNegative("extra-ttl", p.ExtraTTL),
 	); err != nil {
-		return err
-	}
-	if err := p.validateWriteLimits(); err != nil {
 		return err
 	}
 
@@ -184,7 +170,7 @@ func (p *BaseRestorePolicy) Validate() error {
 		return fmt.Errorf("retry policy invalid: %w", err)
 	}
 
-	return validateNonNegative("extra-ttl", p.ExtraTTL)
+	return nil
 }
 
 // Validate validates the restore policy.

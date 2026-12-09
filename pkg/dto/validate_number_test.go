@@ -8,6 +8,8 @@ import (
 )
 
 func TestValidateNumber(t *testing.T) {
+	atMostTen := func(field string, v *int) error { return validateAtMost(field, v, 10) }
+
 	tests := []struct {
 		name     string
 		validate func(string, *int) error
@@ -20,6 +22,9 @@ func TestValidateNumber(t *testing.T) {
 		{name: "non-negative zero", validate: validateNonNegative[int], value: new(0)},
 		{name: "non-negative unset", validate: validateNonNegative[int]},
 		{name: "non-negative negative", validate: validateNonNegative[int], value: new(-1), wantErr: errNegative},
+		{name: "at most limit", validate: atMostTen, value: new(10)},
+		{name: "at most unset", validate: atMostTen},
+		{name: "at most over limit", validate: atMostTen, value: new(11), wantErr: errInvalidValue},
 	}
 
 	for _, tt := range tests {
@@ -138,4 +143,26 @@ func positive(name, field string, validate func(v int) error) rangeCheck {
 
 func nonNegative(name, field string, validate func(v int) error) rangeCheck {
 	return rangeCheck{name: name, field: field, validate: validate}
+}
+
+// TestValidate_ReportsEveryNumericError pins that a policy reports all of its out-of-range numbers
+// together, limit checks included.
+func TestValidate_ReportsEveryNumericError(t *testing.T) {
+	t.Run("backup", func(t *testing.T) {
+		p := &BackupPolicy{Parallel: new(0), SocketTimeout: new(int64(-1)), TotalTimeout: new(maxTimeout + 1)}
+
+		require.EqualError(t, p.Validate(),
+			`non-positive value validation error: "parallel" 0 invalid, should be positive number`+"\n"+
+				`negative value validation error: "socket-timeout" -1 invalid, should not be negative number`+"\n"+
+				`invalid value validation error: '86400001' is not a valid total-timeout. Should not exceed 86400000`)
+	})
+
+	t.Run("restore", func(t *testing.T) {
+		p := &BaseRestorePolicy{Parallel: new(0), BatchSize: new(0), MaxInflight: new(maxInflightLimit + 1)}
+
+		require.EqualError(t, p.Validate(),
+			`non-positive value validation error: "parallel" 0 invalid, should be positive number`+"\n"+
+				`non-positive value validation error: "batch-size" 0 invalid, should be positive number`+"\n"+
+				`invalid value validation error: '100001' is not a valid max-inflight. Should not exceed 100000`)
+	})
 }

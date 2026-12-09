@@ -97,28 +97,18 @@ func (p *BackupPolicy) Validate() error {
 		validatePositive("parallel", p.Parallel),
 		validatePositive("parallel-write", p.ParallelWrite),
 		validateNonNegative("socket-timeout", p.SocketTimeout),
-	); err != nil {
-		return err
-	}
-	if p.SocketTimeout != nil && *p.SocketTimeout > maxTimeout {
-		return errValidationExceed("socket-timeout", *p.SocketTimeout, maxTimeout)
-	}
-	if err := validateNonNegative("total-timeout", p.TotalTimeout); err != nil {
-		return err
-	}
-	if p.TotalTimeout != nil && *p.TotalTimeout > maxTimeout {
-		return errValidationExceed("total-timeout", *p.TotalTimeout, maxTimeout)
-	}
-	if err := p.RetryPolicy.Validate(); err != nil {
-		return fmt.Errorf("retryPolicy validation failed: %w", err)
-	}
-
-	if err := errors.Join(
+		validateAtMost("socket-timeout", p.SocketTimeout, maxTimeout),
+		validateNonNegative("total-timeout", p.TotalTimeout),
+		validateAtMost("total-timeout", p.TotalTimeout, maxTimeout),
 		validateNonNegative("bandwidth", p.Bandwidth),
 		validateNonNegative("records-per-second", p.RecordsPerSecond),
 		validateNonNegative("file-limit", p.FileLimit),
+		validateNonNegative("max-concurrent-nodes", p.MaxConcurrentNodes),
 	); err != nil {
 		return err
+	}
+	if err := p.RetryPolicy.Validate(); err != nil {
+		return fmt.Errorf("retryPolicy validation failed: %w", err)
 	}
 	if err := p.RetentionPolicy.Validate(); err != nil {
 		return fmt.Errorf("invalid retention policy: %w", err)
@@ -130,10 +120,6 @@ func (p *BackupPolicy) Validate() error {
 		return fmt.Errorf("invalid compression policy: %w", err)
 	}
 	if err := p.IncrMode.Validate(); err != nil {
-		return err
-	}
-
-	if err := validateNonNegative("max-concurrent-nodes", p.MaxConcurrentNodes); err != nil {
 		return err
 	}
 

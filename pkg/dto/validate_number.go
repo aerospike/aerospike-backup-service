@@ -22,3 +22,12 @@ func validateNonNegative[T signed](field string, v *T) error {
 
 	return nil
 }
+
+// validateAtMost reports an error if v is set and greater than limit.
+func validateAtMost[T signed](field string, v *T, limit T) error {
+	if v != nil && *v > limit {
+		return errValidationExceed(field, *v, limit)
+	}
+
+	return nil
+}
