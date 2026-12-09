@@ -94,7 +94,7 @@ func (nv *namespaceValidator) fetchClusterNamespaces(
 	ctx context.Context,
 	cluster *model.AerospikeCluster,
 ) ([]string, error) {
-	client, err := nv.clientManager.GetClient(ctx, cluster, nil, nil)
+	client, err := nv.clientManager.GetClient(ctx, cluster, slog.Default())
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to cluster: %w", err)
 	}
