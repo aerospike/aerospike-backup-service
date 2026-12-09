@@ -89,24 +89,21 @@ func (r *BackupExecutor) Run(
 	}
 
 	return &closeOnWaitBackupHandler{
-		inner:         handler,
-		client:        client,
-		clientManager: r.clientManager,
+		inner:   handler,
+		release: sync.OnceFunc(func() { r.clientManager.Close(client) }),
 	}, nil
 }
 
 // closeOnWaitBackupHandler wraps a [BackupHandler] and closes the
 // Aerospike client after [BackupHandler.Wait] completes.
 type closeOnWaitBackupHandler struct {
-	inner         BackupHandler
-	client        aerospike.Client
-	clientManager aerospike.ClientManager
-	closeOnce     sync.Once
+	inner   BackupHandler
+	release func()
 }
 
 // Wait delegates to the inner handler, then closes the client exactly once.
 func (h *closeOnWaitBackupHandler) Wait(ctx context.Context) error {
-	defer h.closeOnce.Do(func() { h.clientManager.Close(h.client) })
+	defer h.release()
 	return h.inner.Wait(ctx)
 }
 

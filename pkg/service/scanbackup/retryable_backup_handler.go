@@ -18,8 +18,8 @@ type retryableBackupHandler struct {
 	cancel  context.CancelFunc
 	// started is closed once the pipeline is running. Every retry attempt that gets past Start
 	// sets the inner handler again, so the close is guarded.
-	started   chan struct{}
-	startOnce sync.Once
+	started     chan struct{}
+	markStarted func()
 	// done is closed once the retry loop has returned; err holds its outcome.
 	// err is written before done is closed and read only by waiters that have seen it closed,
 	// so it needs no lock of its own.
@@ -53,10 +53,12 @@ func startRetryableBackup(
 	// stops the pipeline, because the inner handler cancels its own work when the context it waits
 	// under ends.
 	ctxWithCancel, cancel := context.WithCancel(ctx)
+	started := make(chan struct{})
 	h := &retryableBackupHandler{
-		started: make(chan struct{}),
-		done:    make(chan struct{}),
-		cancel:  cancel,
+		started:     started,
+		markStarted: sync.OnceFunc(func() { close(started) }),
+		done:        make(chan struct{}),
+		cancel:      cancel,
 	}
 
 	// Helper to retry onSuccess only. The loop observes the wait context, so Cancel stops further
@@ -120,7 +122,7 @@ func (h *retryableBackupHandler) setHandler(handler backupexecutor.BackupHandler
 	h.Unlock()
 
 	if handler != nil {
-		h.startOnce.Do(func() { close(h.started) })
+		h.markStarted()
 	}
 }
 
