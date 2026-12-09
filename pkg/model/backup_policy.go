@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 	"github.com/aerospike/backup-go/models"
 )
 
@@ -123,26 +124,15 @@ func (p *BackupPolicy) GetRetryPolicyOrDefault() *models.RetryPolicy {
 }
 
 func (p *BackupPolicy) GetParallelOrDefault() int {
-	if p.Parallel != nil {
-		return *p.Parallel
-	}
-
-	return *defaultConfig.backupPolicy.Parallel
+	return ptr.ValueOr(p.Parallel, *defaultConfig.backupPolicy.Parallel)
 }
 
 func (p *BackupPolicy) GetParallelWriteOrDefault() int {
-	if p.ParallelWrite != nil {
-		return *p.ParallelWrite
-	}
-	return p.GetParallelOrDefault()
+	return ptr.ValueOr(p.ParallelWrite, p.GetParallelOrDefault())
 }
 
 func (p *BackupPolicy) GetFileLimitOrDefault() int {
-	if p.FileLimit != nil {
-		return *p.FileLimit
-	}
-
-	return *defaultConfig.backupPolicy.FileLimit
+	return ptr.ValueOr(p.FileLimit, *defaultConfig.backupPolicy.FileLimit)
 }
 
 func (p *BackupPolicy) GetSocketTimeoutOrDefault() time.Duration {

@@ -137,10 +137,7 @@ func newTestResolver(t *testing.T) secrets.Resolver {
 func loadTLSConfig(t *testing.T, cfg *model.ServerConfigHTTPS, resolver secrets.Resolver) (*tls.Config, error) {
 	t.Helper()
 
-	var provider TLSProvider = &certificateReloader{
-		config:   cfg,
-		resolver: resolver,
-	}
+	provider := newCertificateProvider(cfg, resolver, WatchInterval)
 	if err := provider.Load(t.Context()); err != nil {
 		return nil, err
 	}

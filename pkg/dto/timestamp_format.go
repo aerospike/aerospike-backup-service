@@ -21,11 +21,7 @@ var timestampFormats = []TimestampFormat{TimestampFormatISO, TimestampFormatUS, 
 
 // Validate checks that the timestamp format is supported.
 func (f TimestampFormat) Validate() error {
-	if _, ok := canonicalEnum(f, timestampFormats); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("timestamp-format", f, timestampFormats)
+	return validateEnum("timestamp-format", f, timestampFormats)
 }
 
 // ToModel converts the DTO timestamp format to the model type.

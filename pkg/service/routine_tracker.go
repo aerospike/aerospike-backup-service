@@ -35,10 +35,11 @@ type routineTracker struct {
 // newRoutineTracker creates a new, initialized tracker.
 func newRoutineTracker() *routineTracker {
 	return &routineTracker{
-		scanDone: make(chan struct{}), // open = blocks until first scan completes
-		handlers: make(map[model.BackupType]RoutineBackupHandler),
-		lastRun:  model.NewNoBackupTime(),
-		lastJobs: make(map[model.BackupType][]model.ServerBackupJob),
+		scanDone:   make(chan struct{}), // open = blocks until first scan completes
+		handlers:   make(map[model.BackupType]RoutineBackupHandler),
+		lastRun:    model.NewNoBackupTime(),
+		lastJobs:   make(map[model.BackupType][]model.ServerBackupJob),
+		scanCancel: func() {},
 	}
 }
 
@@ -113,16 +114,21 @@ func (t *routineTracker) clearBackup(backupType model.BackupType) {
 	delete(t.handlers, backupType)
 }
 
-// setLastRun updates the history state from a storage scan result.
-// It replaces the entire lastRun value, making storage the single source of truth.
+// setLastRun stores the result of the scan that runs under scanCtx and reports whether it did.
+// A newer scan cancels scanCtx under the same lock, so an older scan can never overwrite its result.
 // The scan cancel handle is not touched here: each scan owns its handle and releases it when
 // it returns, and by the time one scan stores its result a newer scan may already have
-// installed its own handle, which has to stay reachable for the next startScan to cancel it.
-func (t *routineTracker) setLastRun(lastRun *model.BackupTime) {
+// installed its own handle, which has to stay reachable for startScan to end that scan.
+func (t *routineTracker) setLastRun(scanCtx context.Context, lastRun *model.BackupTime) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if scanCtx.Err() != nil {
+		return false
+	}
 	t.lastRun = lastRun
+
+	return true
 }
 
 // cancel stops all ongoing backups for this routine.
@@ -135,35 +141,28 @@ func (t *routineTracker) cancel() {
 	}
 }
 
-// startScan cancels any running history scan and starts a new one under ctx.
-// getState callers waiting on the canceled scan are released; later callers wait until done is called.
-func (t *routineTracker) startScan(ctx context.Context) (scanCtx context.Context, done func()) {
+// startScan cancels the running history scan, if any, and starts a new one that runs under
+// the returned context. getState blocks until the returned done is called.
+func (t *routineTracker) startScan(ctx context.Context) (context.Context, func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.scanCancel != nil {
-		t.scanCancel()
-	}
-	closeChan(t.scanDone)
-
+	t.scanCancel()
 	scanCtx, cancel := context.WithCancel(ctx)
-	ch := make(chan struct{})
 	t.scanCancel = cancel
+
+	// Closing the old channel releases getState callers waiting on the canceled scan.
+	closeChan(t.scanDone)
+	ch := make(chan struct{})
 	t.scanDone = ch
 
 	return scanCtx, func() {
 		cancel()
-		t.endScan(ch)
+
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		closeChan(ch)
 	}
-}
-
-// endScan signals that a specific scan has completed.
-// Safe to call if the channel was already closed (e.g. by a subsequent startScan).
-func (t *routineTracker) endScan(ch chan struct{}) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	closeChan(ch)
 }
 
 func closeChan(ch chan struct{}) {

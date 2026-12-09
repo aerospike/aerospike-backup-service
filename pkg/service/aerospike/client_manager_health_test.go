@@ -1,6 +1,7 @@
 package aerospike
 
 import (
+	"log/slog"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func Test_GetClient_ReconnectsAfterFailedHealthCheck(t *testing.T) {
 	c := &model.AerospikeCluster{ClusterLabel: "dead"}
 
 	for range 2 {
-		_, err := cm.GetClient(t.Context(), c, nil, nil)
+		_, err := cm.GetClient(t.Context(), c, slog.Default())
 		require.Error(t, err)
 	}
 

@@ -43,7 +43,7 @@ func TestClusterConfigSource_NodeConfigs(t *testing.T) {
 			setup: func(ctrl *gomock.Controller) ClusterConfigSource {
 				manager := NewMockClientManager(ctrl)
 				manager.EXPECT().
-					GetClient(gomock.Any(), clusterCfg, nil, logger).
+					GetClient(gomock.Any(), clusterCfg, logger).
 					Return(nil, clientErr)
 
 				return NewClusterConfigSource(manager)
@@ -127,7 +127,7 @@ func expectClientLifecycle(
 
 	manager := NewMockClientManager(ctrl)
 	manager.EXPECT().
-		GetClient(gomock.Any(), clusterCfg, nil, logger).
+		GetClient(gomock.Any(), clusterCfg, logger).
 		Return(client, nil)
 	manager.EXPECT().Close(client)
 
