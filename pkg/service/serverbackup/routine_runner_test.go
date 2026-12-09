@@ -263,7 +263,7 @@ func newTestRunner(
 	client := aerospike.NewMockClient(ctrl)
 	client.EXPECT().InfoClient().Return(infoClient)
 	clientManager := aerospike.NewMockClientManager(ctrl)
-	clientManager.EXPECT().GetClient(gomock.Any(), routine.SourceCluster, gomock.Any(), gomock.Any()).
+	clientManager.EXPECT().GetClient(gomock.Any(), routine.SourceCluster, gomock.Any()).
 		Return(client, nil)
 	clientManager.EXPECT().Close(client)
 	namespaceResolver := aerospike.NewMockNamespaceResolver(ctrl)

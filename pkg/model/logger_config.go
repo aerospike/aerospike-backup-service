@@ -1,5 +1,7 @@
 package model
 
+import "github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
+
 // LoggerConfig represents the backup service logger configuration.
 type LoggerConfig struct {
 	// Level is the logger level.
@@ -33,10 +35,7 @@ func (l *LoggerConfig) GetFormatOrDefault() LogFormat {
 // GetStdoutWriterOrDefault returns the value of the StdoutWriter property.
 // If the property is not set, it returns the default value.
 func (l *LoggerConfig) GetStdoutWriterOrDefault() bool {
-	if l.StdoutWriter != nil {
-		return *l.StdoutWriter
-	}
-	return *defaultConfig.logger.StdoutWriter
+	return ptr.ValueOr(l.StdoutWriter, *defaultConfig.logger.StdoutWriter)
 }
 
 // FileLoggerConfig represents the configuration for the file logger writer.

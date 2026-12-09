@@ -17,11 +17,7 @@ var logFormats = []LogFormat{LogFormatPlain, LogFormatJSON}
 
 // Validate checks that the log format is supported.
 func (f LogFormat) Validate() error {
-	if _, ok := canonicalEnum(f, logFormats); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("format", f, logFormats)
+	return validateEnum("format", f, logFormats)
 }
 
 // ToModel converts the DTO log format to the model type.

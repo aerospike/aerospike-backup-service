@@ -8,6 +8,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/syncutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -18,7 +19,7 @@ func TestBackupExecutor_Run_GetClientError(t *testing.T) {
 
 	clientManager := aerospike.NewMockClientManager(ctrl)
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, errors.New("client unavailable"))
 
 	executor := NewBackupExecutor(clientManager, storage.NewMockOperations(ctrl))
@@ -30,7 +31,7 @@ func TestBackupExecutor_Run_GetClientError(t *testing.T) {
 		model.TimeBounds{},
 		"test-ns",
 		"/backup/path",
-		nil,
+		syncutil.NoLimit{},
 		slog.Default(),
 	)
 
@@ -44,7 +45,7 @@ func TestBackupExecutor_Run_CreateWriterError(t *testing.T) {
 	client := aerospike.NewMockClient(ctrl)
 	clientManager := aerospike.NewMockClientManager(ctrl)
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil)
 	clientManager.EXPECT().Close(client)
 
@@ -61,7 +62,7 @@ func TestBackupExecutor_Run_CreateWriterError(t *testing.T) {
 		model.TimeBounds{},
 		"test-ns",
 		"/backup/path",
-		nil,
+		syncutil.NoLimit{},
 		slog.Default(),
 	)
 
@@ -77,7 +78,7 @@ func TestBackupExecutor_Run_BackupStartError(t *testing.T) {
 	clientManager := aerospike.NewMockClientManager(ctrl)
 
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(client, nil)
 	clientManager.EXPECT().Close(client)
 
@@ -98,7 +99,7 @@ func TestBackupExecutor_Run_BackupStartError(t *testing.T) {
 		model.TimeBounds{},
 		"test-ns",
 		"/backup/path",
-		nil,
+		syncutil.NoLimit{},
 		slog.Default(),
 	)
 
@@ -113,8 +114,10 @@ func TestBackupExecutor_Run_Success(t *testing.T) {
 	client := aerospike.NewMockClient(ctrl)
 	clientManager := aerospike.NewMockClientManager(ctrl)
 
+	routine := testBackupRoutine()
+	scanLimiter := syncutil.NewRandomSemaphore(1)
 	clientManager.EXPECT().
-		GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		GetScanClient(gomock.Any(), routine.SourceCluster, scanLimiter, gomock.Any()).
 		Return(client, nil)
 
 	client.EXPECT().
@@ -130,11 +133,11 @@ func TestBackupExecutor_Run_Success(t *testing.T) {
 
 	handler, err := executor.Run(
 		t.Context(),
-		testBackupRoutine(),
+		routine,
 		model.TimeBounds{},
 		"test-ns",
 		"/backup/path",
-		nil,
+		scanLimiter,
 		slog.Default(),
 	)
 	require.NoError(t, err)
