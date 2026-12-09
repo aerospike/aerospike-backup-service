@@ -10,6 +10,14 @@ func ValueOrZero[T any](p *T) T {
 	return zero
 }
 
+// ValueOr dereferences p, or returns def if p is nil.
+func ValueOr[T any](p *T, def T) T {
+	if p != nil {
+		return *p
+	}
+	return def
+}
+
 // StringOrNil returns nil when s is empty, otherwise a pointer to s.
 func StringOrNil(s string) *string {
 	if s == "" {

@@ -86,3 +86,13 @@ func canonicalEnum[T ~string](v T, allowed []T) (T, bool) {
 
 	return v, false
 }
+
+// validateEnum reports an error if v is not empty and not one of allowed, ignoring case and
+// surrounding space.
+func validateEnum[T ~string](field string, v T, allowed []T) error {
+	if _, ok := canonicalEnum(v, allowed); ok {
+		return nil
+	}
+
+	return errValidationInvalidValue(field, v, allowed)
+}

@@ -58,3 +58,12 @@ func TestS3Storage_ValidateInfoValues(t *testing.T) {
 		})
 	}
 }
+
+func TestS3Storage_ValidateMinPartSize(t *testing.T) {
+	s := &S3Storage{Bucket: "bucket", S3Region: "eu-central-1", Path: "backups", MinPartSize: new(1024)}
+
+	err := s.Validate()
+
+	require.ErrorIs(t, err, errInvalidValue)
+	require.ErrorContains(t, err, `'1024' is not a valid min-part-size`)
+}

@@ -28,11 +28,7 @@ var logLevels = []LogLevel{
 
 // Validate checks that the log level is supported.
 func (l LogLevel) Validate() error {
-	if _, ok := canonicalEnum(l, logLevels); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("level", l, logLevels)
+	return validateEnum("level", l, logLevels)
 }
 
 // ToModel converts the DTO log level to the model type.

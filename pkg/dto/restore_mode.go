@@ -25,14 +25,7 @@ var restoreModes = []RestoreMode{RestoreModeStrict, RestoreModeFuzzy}
 
 // Validate checks that the restore mode is supported.
 func (m RestoreMode) Validate() error {
-	if m == "" {
-		return nil
-	}
-	if _, ok := canonicalEnum(m, restoreModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("mode", m, restoreModes)
+	return validateEnum("mode", m, restoreModes)
 }
 
 // ToModel converts the DTO restore mode to the model type.

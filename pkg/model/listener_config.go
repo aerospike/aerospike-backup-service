@@ -1,6 +1,10 @@
 package model
 
-import "time"
+import (
+	"time"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
+)
 
 // ListenerConfig represents the listen settings shared by the HTTP and HTTPS servers.
 type ListenerConfig struct {
@@ -98,19 +102,13 @@ type RateLimiterConfig struct {
 // GetTpsOrDefault returns the value of the Tps property.
 // If the property is not set, it returns the default value.
 func (r *RateLimiterConfig) GetTpsOrDefault() int {
-	if r.Tps != nil {
-		return *r.Tps
-	}
-	return *defaultListener.Rate.Tps
+	return ptr.ValueOr(r.Tps, *defaultListener.Rate.Tps)
 }
 
 // GetSizeOrDefault returns the value of the Size property.
 // If the property is not set, it returns the default value.
 func (r *RateLimiterConfig) GetSizeOrDefault() int {
-	if r.Size != nil {
-		return *r.Size
-	}
-	return *defaultListener.Rate.Size
+	return ptr.ValueOr(r.Size, *defaultListener.Rate.Size)
 }
 
 // GetWhiteListOrDefault returns the value of the WhiteList property.
