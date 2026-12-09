@@ -196,7 +196,7 @@ func TestSetLastRun(t *testing.T) {
 	tracker.markScanDone()
 
 	backupTime := model.NewFullBackupTime(time.Now())
-	tracker.setLastRun(backupTime)
+	require.True(t, tracker.setLastRun(t.Context(), backupTime))
 
 	snapshot, err := tracker.getState(1 * time.Second)
 	require.NoError(t, err)
@@ -224,7 +224,7 @@ func TestSetLastRun_KeepsScanCancel(t *testing.T) {
 	defer done1()
 
 	// An older scan storing its result must not take the newer scan's handle with it.
-	tracker.setLastRun(model.NewNoBackupTime())
+	tracker.setLastRun(ctx1, model.NewNoBackupTime())
 	_, done2 := tracker.startScan(t.Context())
 	defer done2()
 	require.ErrorIs(t, ctx1.Err(), context.Canceled)

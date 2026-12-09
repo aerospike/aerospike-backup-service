@@ -113,16 +113,21 @@ func (t *routineTracker) clearBackup(backupType model.BackupType) {
 	delete(t.handlers, backupType)
 }
 
-// setLastRun updates the history state from a storage scan result.
-// It replaces the entire lastRun value, making storage the single source of truth.
+// setLastRun stores the result of the scan that runs under scanCtx and reports whether it did.
+// A newer scan cancels scanCtx under the same lock, so an older scan can never overwrite its result.
 // The scan cancel handle is not touched here: each scan owns its handle and releases it when
 // it returns, and by the time one scan stores its result a newer scan may already have
 // installed its own handle, which has to stay reachable for startScan to end that scan.
-func (t *routineTracker) setLastRun(lastRun *model.BackupTime) {
+func (t *routineTracker) setLastRun(scanCtx context.Context, lastRun *model.BackupTime) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if scanCtx.Err() != nil {
+		return false
+	}
 	t.lastRun = lastRun
+
+	return true
 }
 
 // cancel stops all ongoing backups for this routine.
