@@ -3,7 +3,7 @@ ServerConfigHTTP represents the service's HTTP server configuration.
 
 | Field           | Description                                                                                                                                       | Default Value |
 |-----------------|---------------------------------------------------------------------------------------------------------------------------------------------------|---------------|
-| `address`       | The address to listen on.                                                                                                                         | `0.0.0.0`     |
+| `address`       | The address to listen on. An IPv6 address is given without brackets.                                                                              | `0.0.0.0`     |
 | `context-path`  | ContextPath customizes path for the API endpoints.                                                                                                | `/`           |
 | `disabled`      | Disabled controls whether the listener is disabled.                                                                                               | `false`       |
 | `idle-timeout`  | IdleTimeout is the maximum amount of time in milliseconds to wait for the next request<br>when keep-alives are enabled (http.Server.IdleTimeout). | `120000`      |
