@@ -1910,7 +1910,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "conn-timeout": {
-                    "description": "The connection timeout in milliseconds.",
+                    "description": "The initial connection timeout in milliseconds; must be positive.",
                     "type": "integer",
                     "default": 30000,
                     "minimum": 1,
@@ -3827,7 +3827,7 @@ const docTemplate = `{
                     "example": 8080
                 },
                 "timeout": {
-                    "description": "Timeout in milliseconds.",
+                    "description": "Timeout in milliseconds; must be positive.",
                     "type": "integer",
                     "default": 1000,
                     "minimum": 1
