@@ -26,7 +26,6 @@ func RootActionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != rootPath(r) {
 		w.WriteHeader(http.StatusNotFound)
 	}
-	_, _ = fmt.Fprintf(w, "")
 }
 
 // rootPath returns the path the root route was registered with, or "/" when the handler is

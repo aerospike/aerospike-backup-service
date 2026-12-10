@@ -330,10 +330,6 @@ func (r *BackupRoutine) validateRacks(cluster *model.AerospikeCluster) error {
 }
 
 func validateFileLimit(policy *model.BackupPolicy, storage model.Storage) error {
-	if storage == nil || policy == nil {
-		return nil
-	}
-
 	// Skip this check for the local storage.
 	if _, ok := storage.(*model.LocalStorage); ok {
 		return nil

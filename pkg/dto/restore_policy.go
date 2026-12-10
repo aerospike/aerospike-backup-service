@@ -125,9 +125,6 @@ const maxInflightLimit = 100000
 //
 
 func (p *BaseRestorePolicy) Validate() error {
-	if p == nil {
-		return nil
-	}
 	if err := p.Mode.Validate(); err != nil {
 		return err
 	}
@@ -207,10 +204,6 @@ func (p *BaseRestorePolicy) validateExistingRecordPolicy() error {
 }
 
 func (p *BaseRestorePolicy) ToModel() *model.RestorePolicy {
-	if p == nil {
-		return &model.RestorePolicy{}
-	}
-
 	return &model.RestorePolicy{
 		Mode:               p.Mode.ToModel(),
 		Parallel:           p.Parallel,

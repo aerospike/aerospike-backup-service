@@ -31,12 +31,6 @@ func (l Location) ResolvedLocation() *time.Location {
 	return l.resolved
 }
 
-// IsExplicit reports whether this level supplied its own resolved timezone,
-// as opposed to inheriting from a parent or falling back to the default.
-func (l Location) IsExplicit() bool {
-	return l.resolved != nil && strings.TrimSpace(l.Configured) != ""
-}
-
 // NewServiceLocation builds a service-level Location from a value already
 // resolved by the DTO layer. A nil resolved timezone means "unset", producing
 // a Location that reports UTC via ResolvedLocation.

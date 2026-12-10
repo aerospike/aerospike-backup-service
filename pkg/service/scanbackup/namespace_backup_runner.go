@@ -78,7 +78,7 @@ func (e *namespaceBackupRunner) Run(
 
 	h, err := startRetryableBackup(
 		ctx,
-		*run.Routine.BackupPolicy.GetRetryPolicyOrDefault(),
+		*run.Routine.BackupPolicy.RetryPolicy.Backup(),
 		retryableBackupCallbacks{
 			Start: func(ctx context.Context) (backupexecutor.BackupHandler, error) {
 				folder := e.attemptFolder(run, attempt)

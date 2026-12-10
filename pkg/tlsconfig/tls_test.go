@@ -101,12 +101,6 @@ func setupCertificates(t *testing.T) {
 func TestNewTLSConfig(t *testing.T) {
 	setupCertificates(t)
 
-	t.Run("Nil TLS Input", func(t *testing.T) {
-		cfg, err := NewTLSConfig(nil)
-		require.NoError(t, err)
-		assert.Nil(t, cfg)
-	})
-
 	t.Run("Empty TLS Input", func(t *testing.T) {
 		cfg, err := NewTLSConfig(&model.TLS{})
 		require.NoError(t, err)

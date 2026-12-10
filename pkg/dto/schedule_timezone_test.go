@@ -56,7 +56,6 @@ func TestScheduleTimezone_ToServiceLocation(t *testing.T) {
 		t.Parallel()
 
 		loc := ScheduleTimezone("").ToServiceLocation()
-		assert.False(t, loc.IsExplicit())
 		assert.Same(t, model.DefaultScheduleTimezone, loc.ResolvedLocation())
 	})
 
@@ -64,7 +63,6 @@ func TestScheduleTimezone_ToServiceLocation(t *testing.T) {
 		t.Parallel()
 
 		loc := ScheduleTimezone("America/New_York").ToServiceLocation()
-		assert.True(t, loc.IsExplicit())
 		assert.Equal(t, "America/New_York", loc.ResolvedLocation().String())
 	})
 }
@@ -78,7 +76,6 @@ func TestScheduleTimezone_ToRoutineLocation(t *testing.T) {
 		t.Parallel()
 
 		loc := ScheduleTimezone("").ToRoutineLocation(service)
-		assert.False(t, loc.IsExplicit())
 		assert.Equal(t, "America/New_York", loc.ResolvedLocation().String())
 	})
 
@@ -86,7 +83,6 @@ func TestScheduleTimezone_ToRoutineLocation(t *testing.T) {
 		t.Parallel()
 
 		loc := ScheduleTimezone("UTC").ToRoutineLocation(service)
-		assert.True(t, loc.IsExplicit())
 		assert.Same(t, model.DefaultScheduleTimezone, loc.ResolvedLocation())
 	})
 }
