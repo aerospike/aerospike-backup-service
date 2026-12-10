@@ -75,12 +75,7 @@ func Load(
 }
 
 func readConfig(reader io.Reader) (*model.Config, error) {
-	configBytes, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read configuration content: %w", err)
-	}
-
-	config, err := dto.NewFromReader[dto.Config](bytes.NewReader(configBytes), decoder.YAML)
+	config, err := dto.NewFromReader[dto.Config](reader, decoder.YAML)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unmarshal configuration: %w", err)
 	}
@@ -135,13 +130,9 @@ func readStorage(ctx context.Context, configURI string) (model.Storage, error) {
 		return nil, fmt.Errorf("failed to load file content: %w", err)
 	}
 
-	configStorage := &dto.Storage{}
-	if err = decoder.Deserialize(configStorage, bytes.NewReader(content), decoder.YAML); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal storage configuration: %w", err)
-	}
-
-	if err = configStorage.Validate(); err != nil {
-		return nil, fmt.Errorf("validate storage configuration error: %w", err)
+	configStorage, err := dto.NewValidatedFromReader[dto.Storage](bytes.NewReader(content), decoder.YAML)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read storage configuration: %w", err)
 	}
 	if err = dto.ValidateNoRedacted(configStorage); err != nil {
 		return nil, fmt.Errorf("validate storage configuration error: %w", err)
