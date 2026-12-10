@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -140,10 +141,9 @@ func (c *backupCatalog) readLatestBackupDetails(
 	bounds := filter.TimeBounds()
 	pathsByTimestamp := c.groupMetadataPathsByTimestamp(files)
 
-	for len(pathsByTimestamp) > 0 {
-		// The storage layout is routine/backup/<timestamp>/data/<namespace>/metadata.yaml,
-		// so the newest timestamp directory identifies the last backup run.
-		timestamp := maxTimestamp(pathsByTimestamp)
+	// The storage layout is routine/backup/<timestamp>/data/<namespace>/metadata.yaml,
+	// so the newest timestamp directory identifies the last backup run.
+	for _, timestamp := range slices.Backward(slices.Sorted(maps.Keys(pathsByTimestamp))) {
 		paths := pathsByTimestamp[timestamp]
 		slices.Sort(paths)
 
@@ -159,8 +159,6 @@ func (c *backupCatalog) readLatestBackupDetails(
 		if len(backups) > 0 {
 			return backups, nil
 		}
-
-		delete(pathsByTimestamp, timestamp)
 	}
 
 	return nil, nil
@@ -212,14 +210,6 @@ func (c *backupCatalog) groupMetadataPathsByTimestamp(files []string) map[string
 	}
 
 	return pathsByTimestamp
-}
-
-func maxTimestamp(pathsByTimestamp map[string][]string) string {
-	var latestTimestamp string
-	for timestamp := range pathsByTimestamp {
-		latestTimestamp = max(latestTimestamp, timestamp)
-	}
-	return latestTimestamp
 }
 
 // readBackupDetails reads and parses metadata for the given metadata file paths.
