@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 )
 
 // BackupPolicy represents a scheduled backup policy.
@@ -265,8 +264,8 @@ func (rp *RetentionPolicy) toModel() *model.RetentionPolicy {
 	}
 
 	return &model.RetentionPolicy{
-		FullBackups: optional.FromPtr(rp.FullBackups),
-		IncrBackups: optional.FromPtr(rp.IncrBackups),
+		FullBackups: rp.FullBackups,
+		IncrBackups: rp.IncrBackups,
 	}
 }
 
@@ -276,7 +275,7 @@ func newRetentionPolicyFromModel(m *model.RetentionPolicy) *RetentionPolicy {
 	}
 
 	return &RetentionPolicy{
-		FullBackups: m.FullBackups.ToPtr(),
-		IncrBackups: m.IncrBackups.ToPtr(),
+		FullBackups: m.FullBackups,
+		IncrBackups: m.IncrBackups,
 	}
 }

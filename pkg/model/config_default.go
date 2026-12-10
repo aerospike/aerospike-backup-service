@@ -3,7 +3,6 @@ package model
 import (
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/aerospike/backup-go/models"
 )
 
@@ -67,8 +66,8 @@ var defaultConfig = struct {
 	},
 	backupPolicy: BackupPolicy{
 		RetryPolicy: &RetryPolicy{
-			BaseTimeout: optional.Of(1 * time.Minute),
-			MaxRetries:  optional.Of(5),
+			BaseTimeout: new(1 * time.Minute),
+			MaxRetries:  new(5),
 			Multiplier:  new(1.5),
 		},
 		Parallel:              new(8),
@@ -83,8 +82,8 @@ var defaultConfig = struct {
 	restorePolicy: RestorePolicy{
 		Parallel: new(8),
 		RetryPolicy: &RetryPolicy{
-			BaseTimeout: optional.Of(2 * time.Second),
-			MaxRetries:  optional.Of(5),
+			BaseTimeout: new(2 * time.Second),
+			MaxRetries:  new(5),
 			Multiplier:  new(2.0),
 		},
 		MaxAsyncBatches: new(128),

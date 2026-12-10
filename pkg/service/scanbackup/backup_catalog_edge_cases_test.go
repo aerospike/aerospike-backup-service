@@ -10,7 +10,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,7 +49,7 @@ func TestRetention_DuplicateTimestampDeleteIsIdempotentOnLocal(t *testing.T) {
 	routine := &model.BackupRoutine{
 		Name: "r", Storage: st,
 		BackupPolicy: &model.BackupPolicy{
-			RetentionPolicy: &model.RetentionPolicy{FullBackups: optional.Of(1)},
+			RetentionPolicy: &model.RetentionPolicy{FullBackups: new(1)},
 		},
 	}
 	ts1 := time.UnixMilli(1_700_000_000_000).UTC()
