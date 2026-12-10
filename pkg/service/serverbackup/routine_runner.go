@@ -189,8 +189,6 @@ func (j *backupJob) Wait(ctx context.Context) error {
 	}
 
 	switch status.State {
-	case infomodels.BackupStateFailed:
-		return errJobEnded(backupJobKind, j.jobID, "failed", status.AbortOrigin, status.ErrorReason)
 	case infomodels.BackupStateAborted:
 		return errJobEnded(backupJobKind, j.jobID, "was aborted", status.AbortOrigin, status.ErrorReason)
 	default:
@@ -222,8 +220,10 @@ func (j *backupJob) poll(ctx context.Context) (*infomodels.ResponseBackupState, 
 	settled := func(status *infomodels.ResponseBackupState) (bool, error) {
 		j.record(status)
 
+		// FAILED is not final: a node failed, and the job then either aborts on every node or,
+		// best-effort or already committing, completes.
 		switch status.State {
-		case infomodels.BackupStateComplete, infomodels.BackupStateFailed, infomodels.BackupStateAborted:
+		case infomodels.BackupStateComplete, infomodels.BackupStateAborted:
 			return true, nil
 		default:
 			return false, nil

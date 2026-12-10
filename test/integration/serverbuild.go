@@ -163,7 +163,7 @@ func (s *ServerBuildSuite) abortRunningBackups() {
 
 // serverJobEnded reports whether state is one a server job ends in.
 func serverJobEnded(state string) bool {
-	return slices.Contains([]string{"COMPLETE", "FAILED", "ABORTED"}, state)
+	return slices.Contains([]string{"COMPLETE", "ABORTED"}, state)
 }
 
 // serverBuildFile returns the path in env, or else defaultPath under the home directory. It
