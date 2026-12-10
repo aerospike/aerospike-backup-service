@@ -50,6 +50,12 @@ func TestValidate_RangeChecks(t *testing.T) {
 
 	tests := []rangeCheck{
 		positive("cluster", "max-parallel-scans", func(v int) error { return cluster(v).Validate() }),
+		positive("cluster", "conn-timeout", func(v int) error {
+			c := cluster(1)
+			c.ConnTimeout = new(int64(v))
+
+			return c.Validate()
+		}),
 		positive("backup", "parallel", func(v int) error { return (&BackupPolicy{Parallel: &v}).Validate() }),
 		positive("backup", "parallel-write", func(v int) error {
 			return (&BackupPolicy{ParallelWrite: &v}).Validate()
@@ -106,7 +112,7 @@ func TestValidate_RangeChecks(t *testing.T) {
 			return (&BaseRestorePolicy{ExtraTTL: new(int64(v))}).Validate()
 		}),
 		nonNegative("retry", "max-retries", func(v int) error { return (&RetryPolicy{MaxRetries: &v}).Validate() }),
-		nonNegative("secret agent", "timeout", func(v int) error { return agent(v).validate() }),
+		positive("secret agent", "timeout", func(v int) error { return agent(v).validate() }),
 		nonNegative("s3", "max-async-connections", func(v int) error { return s3(v).Validate() }),
 	}
 

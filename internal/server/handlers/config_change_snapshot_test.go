@@ -84,6 +84,9 @@ func TestChangeBackupConfig_LeavesHeldRoutineUnchanged(t *testing.T) {
 		require.Less(t, w.Code, http.StatusBadRequest, w.Body.String())
 
 		assert.Equal(t, want, held)
+		now, err := config.Routine("r1")
+		require.NoError(t, err)
+		assert.NotEqual(t, held, now, "the change did not reach the live routine")
 	}
 }
 

@@ -69,7 +69,7 @@ type SecretAgent struct {
 	// Port the Secret Agent is running on.
 	Port *Port `yaml:"port,omitempty" json:"port,omitempty" example:"8080" extensions:"x-nullable"`
 	// Timeout in milliseconds.
-	Timeout *int `yaml:"timeout,omitempty" json:"timeout,omitempty" default:"1000"`
+	Timeout *int `yaml:"timeout,omitempty" json:"timeout,omitempty" default:"1000" minimum:"1"`
 	// Flag that shows if secret agent responses are encrypted with base64.
 	IsBase64 *bool `yaml:"is-base64,omitempty" json:"is-base64,omitempty" default:"false"`
 }
@@ -138,7 +138,7 @@ func (s *SecretAgent) validate() error {
 		return errValidationEmptyField("connection-type")
 	}
 
-	if err := validateNonNegative("timeout", s.Timeout); err != nil {
+	if err := validatePositive("timeout", s.Timeout); err != nil {
 		return err
 	}
 

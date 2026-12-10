@@ -9,7 +9,7 @@ import (
 // RetryPolicy defines the configuration for retry attempts in case of failures.
 type RetryPolicy struct {
 	// BaseTimeout is the initial delay to wait before the first retry attempt.
-	// If nil, the default delay is used; 0 retries immediately.
+	// If nil, the default delay is used.
 	BaseTimeout *time.Duration
 
 	// Multiplier is used to increase the delay between subsequent retry attempts.

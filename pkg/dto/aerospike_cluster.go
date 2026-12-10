@@ -17,7 +17,7 @@ type AerospikeCluster struct {
 	// The seed nodes details.
 	SeedNodes []SeedNode `yaml:"seed-nodes,omitempty" json:"seed-nodes,omitempty" validate:"required"`
 	// The connection timeout in milliseconds.
-	ConnTimeout *int64 `yaml:"conn-timeout,omitempty" json:"conn-timeout,omitempty" example:"5000" default:"30000"`
+	ConnTimeout *int64 `yaml:"conn-timeout,omitempty" json:"conn-timeout,omitempty" example:"5000" default:"30000" minimum:"1"`
 	// Whether should use "services-alternate" instead of "services" in info request during cluster tending.
 	UseServicesAlternate *bool `yaml:"use-services-alternate,omitempty" json:"use-services-alternate,omitempty" default:"false"`
 	// The authentication details to the Aerospike cluster.
@@ -79,6 +79,10 @@ func (a *AerospikeCluster) Validate() error {
 		if rack > maxRack {
 			return fmt.Errorf("rack id %d invalid, should not exceed %d", rack, maxRack)
 		}
+	}
+
+	if err := validatePositive("conn-timeout", a.ConnTimeout); err != nil {
+		return err
 	}
 
 	return validatePositive("max-parallel-scans", a.MaxParallelScans)

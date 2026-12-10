@@ -1913,6 +1913,7 @@ const docTemplate = `{
                     "description": "The connection timeout in milliseconds.",
                     "type": "integer",
                     "default": 30000,
+                    "minimum": 1,
                     "example": 5000
                 },
                 "credentials": {
@@ -3828,7 +3829,8 @@ const docTemplate = `{
                 "timeout": {
                     "description": "Timeout in milliseconds.",
                     "type": "integer",
-                    "default": 1000
+                    "default": 1000,
+                    "minimum": 1
                 }
             }
         },
