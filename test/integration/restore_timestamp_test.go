@@ -10,7 +10,8 @@ import (
 )
 
 // TestRestoreByTimestampWorkflow runs full backup, incremental backup, empty incremental backup,
-// then restores the namespace to a point in time via POST /v1/restore/timestamp.
+// then restores the namespace to a point in time via POST /v1/restore/timestamp. A point in time
+// before the full backup fails the restore and leaves the namespace as it was (B2).
 // Subtests share env, backup storage, and Aerospike state.
 func (s *BackupSuite) TestRestoreByTimestampWorkflow() {
 	e := s.setupEnv()
@@ -74,5 +75,18 @@ func (s *BackupSuite) TestRestoreByTimestampWorkflow() {
 		s.assertRecordsRestored([]int{1})
 
 		s.assertMetricRestoreSuccessEventCount(e, successCount+1)
+	})
+
+	s.Run("restore_before_full", func() {
+		s.truncateNamespace()
+		s.seedRecords([]int{2})
+
+		request := timestampRestoreRequest(fullBackup.Created.Add(-time.Second), "")
+		job := s.waitForRestoreEnd(e, s.startRestore(e, e.baseURL+"/v1/restore/timestamp", request), backupTimeout)
+
+		s.Equal(dto.RestoreFailure, job.Status)
+		s.Contains(job.Error, "no full backups found")
+		s.Equal(1, s.recordCount(namespace), "the failed restore changed the namespace")
+		s.assertRecordsRestored([]int{2})
 	})
 }

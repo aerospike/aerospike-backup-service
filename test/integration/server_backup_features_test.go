@@ -246,17 +246,18 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	s.NoError(s.client.Put(nil, key, as.BinMap{ageBin: 0}), "the namespace is not open to clients")
 }
 
-// TestServerMultipleNamespaces backs up a routine of two namespaces, a full and an incremental
-// server backup each, empties both namespaces and restores both chains by timestamp. Restore by
-// timestamp runs the namespaces at the same time, so the two cold restores overlap. The
-// namespaces hold different numbers of records, and the routine state reports the server job of
-// each namespace, matched to the backup it wrote.
+// TestServerMultipleNamespaces (B7) backs up a routine with an empty namespace list, which covers
+// both namespaces of the node, a full and an incremental server backup each. It empties both
+// namespaces and restores both chains by timestamp; the namespaces run at the same time, so the
+// two cold restores overlap. Then it restores one namespace's full backup by path and checks that
+// the other namespace is untouched. The routine state reports the server job of each namespace,
+// matched to the backup it wrote.
 func (s *ServerBackupSuite) TestServerMultipleNamespaces() {
 	s.seedRecordsIn(s.client, serverNamespace, []int{1})
 	s.seedRecordsIn(s.client, otherNamespace, []int{2, 5})
 
 	e := s.setupEnv(s.serverBackupConfig, func(c *dto.Config) {
-		c.BackupRoutines[routineName].Namespaces = new([]dto.NamespaceName{serverNamespace, otherNamespace})
+		c.BackupRoutines[routineName].Namespaces = new([]dto.NamespaceName{})
 	})
 	s.triggerFullBackup(e)
 	s.waitForFinishedBackup(e, model.BackupTypeFull)
@@ -286,6 +287,14 @@ func (s *ServerBackupSuite) TestServerMultipleNamespaces() {
 	s.restoreStrictToTime(e, time.Now())
 	s.assertRecordsIn(s.client, serverNamespace, []int{3})
 	s.assertRecordsIn(s.client, otherNamespace, []int{4, 5})
+
+	i := slices.IndexFunc(fullBackups, func(b dto.BackupDetails) bool { return b.Namespace == otherNamespace })
+	s.Require().NotEqual(-1, i, "no full backup of %s", otherNamespace)
+	s.seedRecordsIn(s.client, serverNamespace, []int{6})
+	s.restoreBackup(e, fullBackups[i].Key,
+		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}})
+	s.assertRecordsIn(s.client, otherNamespace, []int{2, 5})
+	s.assertRecordsIn(s.client, serverNamespace, []int{6})
 }
 
 // TestServerRetention keeps one full backup. After a new full backup, the expired backups are gone
@@ -397,12 +406,14 @@ func (s *ServerBackupSuite) TestServerProgress() {
 	s.assertProgressClimbs(e, model.BackupTypeIncremental, uint64(len(newAges)), 2*uint64(len(ages)+len(newAges)))
 }
 
-// TestServerBackupCancel cancels a running full backup through POST /v1/backups/cancel and checks
-// that the server aborts the job, the routine state reports the abort and nothing is listed.
+// TestServerBackupCancel (B11) cancels a running full backup through POST /v1/backups/cancel and
+// checks that the server aborts the job, the cancel is counted, the routine state reports the abort
+// and nothing is listed.
 func (s *ServerBackupSuite) TestServerBackupCancel() {
 	s.seedRecordsIn(s.client, serverNamespace, []int{1})
 
 	e := s.setupEnv(s.serverBackupConfig)
+	canceled := s.metricBackupEventCount(e, model.BackupTypeFull, outcomeCanceled)
 	s.triggerFullBackup(e)
 
 	ok := s.eventually(serverJobTimeout, pollInterval, func() bool { return s.routineState(e).Full != nil })
@@ -429,7 +440,41 @@ func (s *ServerBackupSuite) TestServerBackupCancel() {
 	s.NotNil(jobs[0].FinishTime, "the abort ended the job")
 	s.Nil(s.routineState(e).Full, "the canceled backup still shows as running")
 
+	ok = s.eventually(serverJobTimeout, pollInterval, func() bool {
+		return s.metricBackupEventCount(e, model.BackupTypeFull, outcomeCanceled) > canceled
+	})
+	s.Require().True(ok, "the cancel was not counted")
+	s.Equal(int(canceled)+1, int(s.metricBackupEventCount(e, model.BackupTypeFull, outcomeCanceled)))
+
 	s.Empty(s.getBackups(e, model.BackupTypeFull), "a canceled backup is listed")
+}
+
+// TestServerRestoreFailure (B13) starts strict restores that fail before any server job starts:
+// from a backup key with nothing in storage, and into a cluster nothing listens on. Each job
+// ends FAILURE with its cause, and the failure is counted.
+func (s *ServerBackupSuite) TestServerRestoreFailure() {
+	e := s.setupEnv(s.serverBackupConfig)
+	storagePath := s.storagePath()
+	strict := &dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict}}
+
+	s.Run("missing_path", func() {
+		key := routineName + "/250101T000000-miss"
+		job := s.assertRestoreFails(e, pathRestoreRequest(key, strict))
+		s.Contains(job.Error, "failed to read server backup "+key)
+	})
+
+	s.Run("unreachable_cluster", func() {
+		key := s.seedServerBackup(storagePath, listermodels.Metadata{
+			BackupID: "250101T000000-ful1", Namespace: serverNamespace, Status: listermodels.BackupStatusComplete,
+		})
+		request := pathRestoreRequest(key, strict)
+		request.DestinationClusterConfig = dto.DestinationClusterConfig{Cluster: &dto.AerospikeCluster{
+			SeedNodes:   []dto.SeedNode{{HostName: s.seedNode.HostName, Port: dto.Port(s.freeHostPort())}},
+			ConnTimeout: new(int64(1000)),
+		}}
+		job := s.assertRestoreFails(e, request)
+		s.Contains(job.Error, "failed to connect to aerospike cluster")
+	})
 }
 
 // TestServerBackupFailure backs up to a bucket that does not exist. The backup fails: the
