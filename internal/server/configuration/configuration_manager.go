@@ -155,22 +155,13 @@ func loadFileContent(ctx context.Context, configFile string) ([]byte, error) {
 }
 
 func readFromHTTP(ctx context.Context, url string) ([]byte, error) {
-	// #nosec G107
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := fetchHTTP(ctx, remoteConfigHTTPClient, url)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create HTTP request for %s: %w", url, err)
+		return nil, err
 	}
-	resp, err := remoteConfigHTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed HTTP GET request to %s: %w", url, err)
-	}
-	defer resp.Body.Close()
+	defer body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected HTTP status code: %d", resp.StatusCode)
-	}
-
-	content, err := io.ReadAll(resp.Body)
+	content, err := io.ReadAll(body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read HTTP response body: %w", err)
 	}
