@@ -35,9 +35,6 @@ func Deserialize(v any, r io.Reader, format SerializationFormat) error {
 	if r == nil {
 		return errors.New("nil reader")
 	}
-	if v == nil {
-		return errors.New("nil target")
-	}
 
 	switch format {
 	case JSON:

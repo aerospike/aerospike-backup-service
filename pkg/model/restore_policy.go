@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
@@ -76,11 +77,7 @@ type RestorePolicy struct {
 }
 
 func (p *RestorePolicy) GetRetryPolicyOrDefault() *RetryPolicy {
-	if p.RetryPolicy != nil {
-		return p.RetryPolicy
-	}
-
-	return defaultConfig.restorePolicy.RetryPolicy
+	return cmp.Or(p.RetryPolicy, defaultConfig.restorePolicy.RetryPolicy)
 }
 
 // IsUniqueOrDefault reports whether the restore creates records only (CREATE_ONLY), leaving
@@ -102,9 +99,5 @@ func (p *RestorePolicy) GetBatchSizeOrDefault() int {
 }
 
 func (p *RestorePolicy) GetSocketTimeoutOrDefault() time.Duration {
-	if p != nil && p.SocketTimeout != nil {
-		return *p.SocketTimeout
-	}
-
-	return DefaultSocketTimeout
+	return ptr.ValueOr(p.SocketTimeout, DefaultSocketTimeout)
 }

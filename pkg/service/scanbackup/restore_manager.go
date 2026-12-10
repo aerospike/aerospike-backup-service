@@ -81,10 +81,7 @@ func (m *restoreManager) restoreBackup(
 
 	// Lock the routine storage from retention manager for the duration of restore.
 	// Restore holds RLock to allow concurrent restores for the same routine.
-	routineName, _, _ := strings.Cut(request.BackupDataPath, "/") // when restore by path routine is first segment
-	if routineName == "" {
-		routineName = request.BackupDataPath // fallback to full path
-	}
+	routineName, _, _ := strings.Cut(request.BackupDataPath, "/") // the routine is the first path segment
 	routineStorageLock := m.routineStorage.Get(routineName)
 	routineStorageLock.RLock()
 	defer routineStorageLock.RUnlock()

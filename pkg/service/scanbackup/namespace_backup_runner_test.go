@@ -50,7 +50,11 @@ func TestRun_SuccessfulFullBackup(t *testing.T) {
 	backupFolder := "test-routine/backup/123456789000/data/test-ns"
 
 	mocks, runner := initMocks(t)
-	routine := &model.BackupRoutine{Name: routineName, SourceCluster: &model.AerospikeCluster{}}
+	routine := &model.BackupRoutine{
+		Name:          routineName,
+		SourceCluster: &model.AerospikeCluster{},
+		BackupPolicy:  &model.BackupPolicy{},
+	}
 	timeBounds := model.TimeBounds{}
 	backupStats := models.NewBackupStats()
 	backupStats.TotalRecords.Store(100)
@@ -95,7 +99,11 @@ func TestSuccessfulIncrementalBackup(t *testing.T) {
 	backupFolder := "test-routine/incremental/123456789000/data/test-ns"
 
 	mocks, runner := initMocks(t)
-	routine := &model.BackupRoutine{Name: routineName, SourceCluster: &model.AerospikeCluster{}}
+	routine := &model.BackupRoutine{
+		Name:          routineName,
+		SourceCluster: &model.AerospikeCluster{},
+		BackupPolicy:  &model.BackupPolicy{},
+	}
 	timeBounds := model.TimeBounds{
 		FromTime: &fromTime,
 	}
@@ -142,7 +150,11 @@ func TestEmptyIncrementalBackup(t *testing.T) {
 	backupFolder := "test-routine/incremental/123456789000/data/test-ns"
 
 	mocks, runner := initMocks(t)
-	routine := &model.BackupRoutine{Name: routineName, SourceCluster: &model.AerospikeCluster{}}
+	routine := &model.BackupRoutine{
+		Name:          routineName,
+		SourceCluster: &model.AerospikeCluster{},
+		BackupPolicy:  &model.BackupPolicy{},
+	}
 	timeBounds := model.TimeBounds{
 		FromTime: &fromTime,
 	}
@@ -290,7 +302,11 @@ func TestRetryableBackupHandler_Cancel(t *testing.T) {
 	backupFolder := "test-routine/backup/123456789000/data/test-ns"
 
 	mocks, runner := initMocks(t)
-	routine := &model.BackupRoutine{Name: routineName, SourceCluster: &model.AerospikeCluster{}}
+	routine := &model.BackupRoutine{
+		Name:          routineName,
+		SourceCluster: &model.AerospikeCluster{},
+		BackupPolicy:  &model.BackupPolicy{},
+	}
 	timeBounds := model.TimeBounds{}
 
 	var wg sync.WaitGroup

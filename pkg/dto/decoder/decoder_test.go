@@ -268,13 +268,3 @@ func TestDeserialize_NilReader(t *testing.T) {
 
 	require.Error(t, err)
 }
-
-func TestDeserialize_NilTarget(t *testing.T) {
-	setupTest(t)
-
-	jsonStr := `{"id": 1, "name": "test"}`
-
-	err := Deserialize(nil, strings.NewReader(jsonStr), YAML)
-
-	require.Error(t, err)
-}

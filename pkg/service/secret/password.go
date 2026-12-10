@@ -32,10 +32,6 @@ func NewPasswordResolver(resolver Resolver) PasswordResolver {
 // Resolve resolves the password from the credentials.
 // It handles reading from file or using the Secret Agent.
 func (r passwordResolver) Resolve(ctx context.Context, creds *model.Credentials) (*string, error) {
-	if creds == nil {
-		return nil, nil
-	}
-
 	// 1) Resolve Path (file)
 	if creds.PasswordPath != "" {
 		data, err := safepath.ReadFile(creds.PasswordPath)

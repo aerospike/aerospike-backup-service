@@ -67,8 +67,6 @@ func TestSetBackupConfig_DoesNotInvalidate(t *testing.T) {
 }
 
 func TestConfigAddRejectsNilValues(t *testing.T) {
-	var typedNilStorage *LocalStorage
-
 	tests := []struct {
 		name    string
 		add     func(*Config) error
@@ -108,11 +106,6 @@ func TestConfigAddRejectsNilValues(t *testing.T) {
 		{
 			name:    "storage",
 			add:     func(cfg *Config) error { return cfg.AddStorage("storage", nil) },
-			wantErr: true,
-		},
-		{
-			name:    "typed nil storage",
-			add:     func(cfg *Config) error { return cfg.AddStorage("typed-nil-storage", typedNilStorage) },
 			wantErr: true,
 		},
 	}

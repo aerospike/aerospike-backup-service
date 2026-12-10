@@ -95,23 +95,8 @@ func (c *Config) AddStorage(name string, s Storage) error {
 		return errors.New("storage cannot be nil")
 	}
 
-	switch storage := s.(type) {
-	case *LocalStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *S3Storage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *GcpStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *AzureStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
+	switch s.(type) {
+	case *LocalStorage, *S3Storage, *GcpStorage, *AzureStorage:
 	default:
 		return fmt.Errorf("unsupported storage type %T", s)
 	}
