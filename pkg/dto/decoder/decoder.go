@@ -32,10 +32,6 @@ var jsonErrorRegex = regexp.MustCompile(`json: unknown field "([^"]+)"`)
 
 // Deserialize handles deserialization.
 func Deserialize(v any, r io.Reader, format SerializationFormat) error {
-	if r == nil {
-		return errors.New("nil reader")
-	}
-
 	switch format {
 	case JSON:
 		dec := json.NewDecoder(r)
