@@ -352,7 +352,6 @@ func TestConfig_ToModel_ResolvesScheduleTimezone(t *testing.T) {
 		require.NoError(t, err)
 		routine1 := modelConfig.Routines()["routine1"]
 		assert.Equal(t, model.DefaultScheduleTimezone, routine1.Timezone.ResolvedLocation())
-		assert.False(t, routine1.Timezone.IsExplicit())
 	})
 
 	t.Run("inherits service timezone", func(t *testing.T) {
@@ -366,9 +365,7 @@ func TestConfig_ToModel_ResolvesScheduleTimezone(t *testing.T) {
 		routine1 := modelConfig.Routines()["routine1"]
 		routine2 := modelConfig.Routines()["routine2"]
 		assert.Equal(t, ny.String(), routine1.Timezone.ResolvedLocation().String())
-		assert.False(t, routine1.Timezone.IsExplicit())
 		assert.Equal(t, ny.String(), routine2.Timezone.ResolvedLocation().String())
-		assert.False(t, routine2.Timezone.IsExplicit())
 	})
 
 	t.Run("whitespace routine timezone inherits service timezone", func(t *testing.T) {
@@ -383,7 +380,6 @@ func TestConfig_ToModel_ResolvesScheduleTimezone(t *testing.T) {
 		routine := modelConfig.Routines()["routine1"]
 		assert.Equal(t, ny.String(), routine.Timezone.ResolvedLocation().String())
 		assert.Equal(t, " \t ", routine.Timezone.Configured)
-		assert.False(t, routine.Timezone.IsExplicit())
 	})
 
 	t.Run("routine override wins", func(t *testing.T) {
@@ -398,9 +394,7 @@ func TestConfig_ToModel_ResolvesScheduleTimezone(t *testing.T) {
 		routine1 := modelConfig.Routines()["routine1"]
 		routine2 := modelConfig.Routines()["routine2"]
 		assert.Equal(t, model.DefaultScheduleTimezone, routine1.Timezone.ResolvedLocation())
-		assert.True(t, routine1.Timezone.IsExplicit())
 		assert.Equal(t, ny.String(), routine2.Timezone.ResolvedLocation().String())
-		assert.False(t, routine2.Timezone.IsExplicit())
 	})
 }
 

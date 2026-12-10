@@ -35,10 +35,6 @@ var cipherSuiteMap = func() map[string]uint16 {
 
 // NewTLSConfig creates a tls.Config from the provided model TLS struct.
 func NewTLSConfig(t *model.TLS) (*tls.Config, error) {
-	if t == nil {
-		return nil, nil // If no TLS config is provided, return nil.
-	}
-
 	// Create the CA certificate pool.
 	rootCAs, err := loadCertPool(t.CAFile, t.CAPath)
 	if err != nil {

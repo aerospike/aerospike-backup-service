@@ -42,9 +42,6 @@ func (s *ServerConfigHTTP) ToModel() *model.ServerConfigHTTP {
 }
 
 func (s *ServerConfigHTTP) fromModel(m *model.ServerConfigHTTP) {
-	if m == nil {
-		return
-	}
 	s.ListenerConfig = newListenerFromModel(m.ListenerConfig)
 	s.Port = NewPortFromModel(m.Port)
 }
@@ -123,9 +120,6 @@ func (r *RateLimiterConfig) ToModel() *model.RateLimiterConfig {
 }
 
 func (r *RateLimiterConfig) fromModel(m *model.RateLimiterConfig) {
-	if m == nil {
-		return
-	}
 	r.Tps = m.Tps
 	r.Size = m.Size
 	r.WhiteList = m.WhiteList

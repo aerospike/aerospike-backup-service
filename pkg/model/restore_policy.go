@@ -1,7 +1,6 @@
 package model
 
 import (
-	"cmp"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
@@ -74,10 +73,6 @@ type RestorePolicy struct {
 	// Amount of extra time-to-live to add to records that have expirable void-times.
 	// Must be set in seconds.
 	ExtraTTL *int64
-}
-
-func (p *RestorePolicy) GetRetryPolicyOrDefault() *RetryPolicy {
-	return cmp.Or(p.RetryPolicy, defaultConfig.restorePolicy.RetryPolicy)
 }
 
 // IsUniqueOrDefault reports whether the restore creates records only (CREATE_ONLY), leaving

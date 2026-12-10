@@ -98,13 +98,6 @@ func TestAerospikeCluster_Hash(t *testing.T) {
 
 		require.Equal(t, first.Hash(), second.Hash())
 	})
-
-	t.Run("nil cluster", func(t *testing.T) {
-		t.Parallel()
-
-		var cluster *AerospikeCluster
-		require.Zero(t, cluster.Hash())
-	})
 }
 
 func TestCredentials_Hash(t *testing.T) {

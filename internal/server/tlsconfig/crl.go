@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/big"
 	"sync/atomic"
 	"time"
 
@@ -88,18 +87,10 @@ func parseCRLs(data []byte, path string) ([]*x509.RevocationList, error) {
 func indexCRL(list *x509.RevocationList) *indexedCRL {
 	revoked := make(map[string]struct{}, len(list.RevokedCertificateEntries))
 	for _, entry := range list.RevokedCertificateEntries {
-		revoked[serialKey(entry.SerialNumber)] = struct{}{}
+		revoked[entry.SerialNumber.String()] = struct{}{}
 	}
 
 	return &indexedCRL{list: list, revokedSerials: revoked}
-}
-
-func serialKey(serial *big.Int) string {
-	if serial == nil {
-		return ""
-	}
-
-	return serial.String()
 }
 
 // ClientCertificateVerifier validates an already verified client TLS connection.
@@ -153,7 +144,7 @@ func (idx *crlIndex) verifyLeafAgainstChain(chain []*x509.Certificate, now time.
 			return err
 		}
 
-		if _, revoked := chosen.revokedSerials[serialKey(cert.SerialNumber)]; revoked {
+		if _, revoked := chosen.revokedSerials[cert.SerialNumber.String()]; revoked {
 			return fmt.Errorf("%w: serial %s", errCertificateRevoked, cert.SerialNumber)
 		}
 	}

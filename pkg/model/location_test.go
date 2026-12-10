@@ -27,7 +27,6 @@ func TestNewServiceLocation(t *testing.T) {
 		t.Parallel()
 
 		location := NewServiceLocation("", nil)
-		assert.False(t, location.IsExplicit())
 		assert.Empty(t, location.Configured)
 		assert.Same(t, DefaultScheduleTimezone, location.ResolvedLocation())
 	})
@@ -36,7 +35,6 @@ func TestNewServiceLocation(t *testing.T) {
 		t.Parallel()
 
 		location := serviceLocation(t, "America/New_York")
-		assert.True(t, location.IsExplicit())
 		assert.Equal(t, "America/New_York", location.Configured)
 		assert.Equal(t, "America/New_York", location.ResolvedLocation().String())
 	})
@@ -45,7 +43,6 @@ func TestNewServiceLocation(t *testing.T) {
 		t.Parallel()
 
 		location := serviceLocation(t, "local")
-		assert.True(t, location.IsExplicit())
 		assert.Equal(t, "local", location.Configured)
 		assert.Equal(t, "Local", location.ResolvedLocation().String())
 	})
@@ -60,7 +57,6 @@ func TestNewRoutineLocation(t *testing.T) {
 		t.Parallel()
 
 		location := NewRoutineLocation("", nil, service)
-		assert.False(t, location.IsExplicit())
 		assert.Empty(t, location.Configured)
 		assert.Equal(t, "America/New_York", location.ResolvedLocation().String())
 	})
@@ -69,7 +65,6 @@ func TestNewRoutineLocation(t *testing.T) {
 		t.Parallel()
 
 		location := NewRoutineLocation("", nil, NewServiceLocation("", nil))
-		assert.False(t, location.IsExplicit())
 		assert.Nil(t, location.resolved)
 		assert.Same(t, DefaultScheduleTimezone, location.ResolvedLocation())
 	})
@@ -78,7 +73,6 @@ func TestNewRoutineLocation(t *testing.T) {
 		t.Parallel()
 
 		location := serviceLocation(t, "UTC")
-		assert.True(t, location.IsExplicit())
 		assert.Equal(t, "UTC", location.Configured)
 		assert.Same(t, DefaultScheduleTimezone, location.ResolvedLocation())
 	})

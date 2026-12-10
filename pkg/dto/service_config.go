@@ -42,17 +42,19 @@ func (c *ServiceConfig) Validate() error {
 
 func (c *ServiceConfig) validateListeners() error {
 	httpEnabled := c.ServerHTTP == nil || !c.ServerHTTP.Disabled
-	httpsEnabled := c.ServerHTTPS != nil && !c.ServerHTTPS.Disabled
+	https := c.ServerHTTPS.ToModel()
+	httpsEnabled := https != nil && !https.Disabled
 
 	if !httpEnabled && !httpsEnabled {
 		return errors.New("service.http and service.https cannot both be disabled")
 	}
-	if httpEnabled && httpsEnabled {
-		httpPort := c.ServerHTTP.ToModel().GetPortOrDefault()
-		httpsPort := c.ServerHTTPS.ToModel().GetPortOrDefault()
-		if httpPort == httpsPort {
-			return fmt.Errorf("service.http and service.https cannot use the same port %d", httpPort)
-		}
+	if !httpEnabled || !httpsEnabled {
+		return nil
+	}
+
+	httpPort := c.ServerHTTP.ToModel().GetPortOrDefault()
+	if httpsPort := https.GetPortOrDefault(); httpPort == httpsPort {
+		return fmt.Errorf("service.http and service.https cannot use the same port %d", httpPort)
 	}
 
 	return nil
@@ -68,10 +70,6 @@ func (c *ServiceConfig) ToModel() *model.ServiceConfig {
 }
 
 func (c *ServiceConfig) fromModel(m *model.ServiceConfig) {
-	if m == nil {
-		return
-	}
-
 	if m.ServerHTTP != nil {
 		c.ServerHTTP = &ServerConfigHTTP{}
 		c.ServerHTTP.fromModel(m.ServerHTTP)

@@ -32,10 +32,6 @@ const (
 // cert-file and key-file identify this client (mTLS). name must be set with
 // them; for cluster connections SNI still comes from seed-nodes[].tls-name.
 func (c *ClientTLS) Validate() error {
-	if c == nil {
-		return nil
-	}
-
 	if err := c.validatePaths(); err != nil {
 		return err
 	}
@@ -72,10 +68,6 @@ func (c *ClientTLS) Validate() error {
 }
 
 func (c *ClientTLS) ToModel() model.ClientTLS {
-	if c == nil {
-		return model.ClientTLS{}
-	}
-
 	return model.ClientTLS{
 		CAFile:   string(c.CAFile),
 		Name:     c.Name,

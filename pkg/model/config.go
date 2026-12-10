@@ -1,8 +1,6 @@
 package model
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -91,16 +89,6 @@ func (c *Config) BackupConfigCopy() *BackupConfig {
 }
 
 func (c *Config) AddStorage(name string, s Storage) error {
-	if s == nil {
-		return errors.New("storage cannot be nil")
-	}
-
-	switch s.(type) {
-	case *LocalStorage, *S3Storage, *GcpStorage, *AzureStorage:
-	default:
-		return fmt.Errorf("unsupported storage type %T", s)
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -113,10 +101,6 @@ func (c *Config) AddStorage(name string, s Storage) error {
 }
 
 func (c *Config) AddPolicy(name string, p *BackupPolicy) error {
-	if p == nil {
-		return errors.New("backup policy cannot be nil")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -165,14 +149,6 @@ func (c *Config) Policy(name string) (*BackupPolicy, error) {
 }
 
 func (c *Config) AddRoutine(r *BackupRoutine) error {
-	if r == nil {
-		return errors.New("backup routine cannot be nil")
-	}
-
-	if r.Name == "" {
-		return errors.New("backup routine name is empty")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -186,10 +162,6 @@ func (c *Config) AddRoutine(r *BackupRoutine) error {
 }
 
 func (c *Config) AddCluster(name string, cluster *AerospikeCluster) error {
-	if cluster == nil {
-		return errors.New("cluster cannot be nil")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
