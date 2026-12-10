@@ -9,7 +9,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	listermodels "github.com/aerospike/backup-go/pkg/server/lister/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +47,7 @@ func retentionRoutine(policy *model.RetentionPolicy) *model.BackupRoutine {
 func TestRetentionManager_ApplyRetention(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
-	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})
 	routine.Namespaces = []string{"bar"}
 	routineStorage := &collections.LockMap{}
 	lock := routineStorage.Get("routine")
@@ -105,7 +104,7 @@ func TestRetentionManager_OverTheCatalog(t *testing.T) {
 		fullMetadata(bazFull, "baz", catalogAt(0)),
 	}}
 	operations := storage.NewMockOperations(gomock.NewController(t))
-	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})
 
 	operations.EXPECT().DeleteFolder(t.Context(), routine.Storage, "routine/"+oldFull).Return(nil)
 	operations.EXPECT().DeleteFolder(t.Context(), routine.Storage, "routine/"+oldIncr).Return(nil)
@@ -140,7 +139,7 @@ func TestRetentionManager_RestoreRunning(t *testing.T) {
 	defer restore.RUnlock()
 
 	require.NoError(t, manager.ApplyRetention(t.Context(),
-		retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})))
+		retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})))
 }
 
 // TestRetentionManager_DeleteFails checks that a backup that cannot be deleted is reported and
@@ -148,7 +147,7 @@ func TestRetentionManager_RestoreRunning(t *testing.T) {
 func TestRetentionManager_DeleteFails(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
-	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})
 	routineStorage := &collections.LockMap{}
 
 	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return([]model.BackupDetails{
@@ -169,7 +168,7 @@ func TestRetentionManager_DeleteFails(t *testing.T) {
 func TestRetentionManager_ListFails(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
-	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: optional.Of(1)})
+	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})
 	routineStorage := &collections.LockMap{}
 
 	catalog.EXPECT().AllBackups(t.Context(), routine.Storage, routine.Name).Return(nil, errors.New("unreachable"))
@@ -202,43 +201,43 @@ func TestExpiredBackups(t *testing.T) {
 	}{
 		{
 			name:    "full backups beyond the count, with their incremental backups",
-			policy:  &model.RetentionPolicy{FullBackups: optional.Of(2)},
+			policy:  &model.RetentionPolicy{FullBackups: new(2)},
 			backups: chain,
 			want:    []string{"ful1", "inc1"},
 		},
 		{
 			name:    "incremental backups of fewer full backups",
-			policy:  &model.RetentionPolicy{FullBackups: optional.Of(2), IncrBackups: optional.Of(1)},
+			policy:  &model.RetentionPolicy{FullBackups: new(2), IncrBackups: new(1)},
 			backups: chain,
 			want:    []string{"ful1", "inc1", "inc2"},
 		},
 		{
 			name:    "incremental count alone keeps every full backup",
-			policy:  &model.RetentionPolicy{IncrBackups: optional.Of(1)},
+			policy:  &model.RetentionPolicy{IncrBackups: new(1)},
 			backups: chain,
 			want:    []string{"inc1", "inc2"},
 		},
 		{
 			name:    "no incremental backup",
-			policy:  &model.RetentionPolicy{IncrBackups: optional.Of(0)},
+			policy:  &model.RetentionPolicy{IncrBackups: new(0)},
 			backups: chain,
 			want:    []string{"inc1", "inc2", "inc3"},
 		},
 		{
 			name:    "no more full backups than the count",
-			policy:  &model.RetentionPolicy{FullBackups: optional.Of(3)},
+			policy:  &model.RetentionPolicy{FullBackups: new(3)},
 			backups: chain,
 			want:    []string{},
 		},
 		{
 			name:    "a listing that is not oldest first",
-			policy:  &model.RetentionPolicy{FullBackups: optional.Of(1)},
+			policy:  &model.RetentionPolicy{FullBackups: new(1)},
 			backups: newestFirst,
 			want:    []string{"inc2", "ful2", "inc1", "ful1"},
 		},
 		{
 			name:   "each namespace on its own",
-			policy: &model.RetentionPolicy{FullBackups: optional.Of(1)},
+			policy: &model.RetentionPolicy{FullBackups: new(1)},
 			backups: []model.BackupDetails{
 				retentionFull("bar1", "bar", 0),
 				retentionFull("baz1", "baz", 1), // the same run, started later
@@ -250,7 +249,7 @@ func TestExpiredBackups(t *testing.T) {
 		},
 		{
 			name:   "an incremental backup as old as the oldest kept full one",
-			policy: &model.RetentionPolicy{FullBackups: optional.Of(1)},
+			policy: &model.RetentionPolicy{FullBackups: new(1)},
 			backups: []model.BackupDetails{
 				retentionFull("ful1", "bar", 0),
 				retentionIncr("inc1", "bar", 20),
@@ -260,7 +259,7 @@ func TestExpiredBackups(t *testing.T) {
 		},
 		{
 			name:   "exactly as many full backups as the count",
-			policy: &model.RetentionPolicy{FullBackups: optional.Of(2)},
+			policy: &model.RetentionPolicy{FullBackups: new(2)},
 			backups: []model.BackupDetails{
 				retentionFull("ful1", "bar", 0),
 				retentionIncr("inc0", "bar", 0),
@@ -270,7 +269,7 @@ func TestExpiredBackups(t *testing.T) {
 		},
 		{
 			name:   "full backups created at the same time are kept together",
-			policy: &model.RetentionPolicy{FullBackups: optional.Of(1)},
+			policy: &model.RetentionPolicy{FullBackups: new(1)},
 			backups: []model.BackupDetails{
 				retentionFull("ful1", "bar", 0),
 				retentionFull("ful2", "bar", 20),
@@ -280,7 +279,7 @@ func TestExpiredBackups(t *testing.T) {
 		},
 		{
 			name:   "full backups created at the same time count once",
-			policy: &model.RetentionPolicy{FullBackups: optional.Of(2)},
+			policy: &model.RetentionPolicy{FullBackups: new(2)},
 			backups: []model.BackupDetails{
 				retentionFull("ful1", "bar", 0),
 				retentionFull("ful2", "bar", 20),

@@ -10,7 +10,6 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
@@ -184,9 +183,9 @@ func TestStartRestore_Retry(t *testing.T) {
 		{
 			name: "every setting",
 			policy: &model.RetryPolicy{
-				BaseTimeout: optional.Of(1500 * time.Millisecond),
+				BaseTimeout: new(1500 * time.Millisecond),
 				Multiplier:  new(2.0),
-				MaxRetries:  optional.Of(0),
+				MaxRetries:  new(0),
 			},
 			want: infomodels.RequestRestore{
 				RetryBaseIntervalMs: new(1500), RetryMultiplier: 2, RetryMaxAttempts: new(0),

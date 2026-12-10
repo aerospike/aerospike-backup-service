@@ -3,7 +3,6 @@ package model
 import (
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 	"github.com/aerospike/backup-go/models"
 )
@@ -149,17 +148,16 @@ type RetentionPolicy struct {
 	// FullBackups specifies the maximum number of the latest full backups to retain.
 	// Not set: All full backups are retained.
 	// Set to N >= 1: Only the last N successful full backups will be kept.
-	FullBackups optional.Optional[int]
+	FullBackups *int
 
 	// IncrBackups specifies the number of the latest full backups for which to retain
 	// their associated incremental backup chains.
-	// This field uses Optional[int] to distinguish three states:
-	// 1. Not set: All incremental backups for existing full backups are retained.
-	// 2. Set to 0: Explicitly keep NO incremental backups.
-	// 3. Set to M > 0: Keep the incremental chain only for the last M full backups.
+	// Not set: All incremental backups for existing full backups are retained.
+	// Set to 0: No incremental backups are kept.
+	// Set to M > 0: Keep the incremental chain only for the last M full backups.
 	//
 	// Note: M must not exceed the value set for FullBackups (N).
-	IncrBackups optional.Optional[int]
+	IncrBackups *int
 }
 
 func (r *RetentionPolicy) IsEmpty() bool {
@@ -167,5 +165,5 @@ func (r *RetentionPolicy) IsEmpty() bool {
 		return true
 	}
 
-	return !r.FullBackups.Present && !r.IncrBackups.Present
+	return r.FullBackups == nil && r.IncrBackups == nil
 }

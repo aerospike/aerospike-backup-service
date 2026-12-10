@@ -90,15 +90,18 @@ func TestScheduleRoutines(t *testing.T) {
 }
 
 func TestScheduleRoutines_UsesRoutineTimezone(t *testing.T) {
-	location, err := time.LoadLocation("America/New_York")
-	require.NoError(t, err)
+	routine := &model.BackupRoutine{
+		Name:         "ny-timezone",
+		IntervalCron: "@daily",
+		Timezone:     testLocation,
+	}
 
 	ctrl := gomock.NewController(t)
 	scheduler := NewMockJobScheduler(ctrl)
 	scheduler.EXPECT().ScheduleJob(
 		gomock.Cond(func(detail *quartz.JobDetail) bool {
 			job, ok := detail.Job().(*backupJob)
-			return ok && job.routine.Timezone.ResolvedLocation().String() == location.String()
+			return ok && job.routine == routine
 		}),
 		gomock.Cond(func(trigger quartz.Trigger) bool {
 			after := time.Date(2025, 7, 20, 0, 0, 0, 0, time.UTC)
@@ -115,11 +118,7 @@ func TestScheduleRoutines_UsesRoutineTimezone(t *testing.T) {
 		scheduler,
 		NewBackupOrchestrator(nil, nil, nil, nil, nil),
 	)
-	backupScheduler.ScheduleRoutines([]*model.BackupRoutine{{
-		Name:         "ny-timezone",
-		IntervalCron: "@daily",
-		Timezone:     testLocation,
-	}})
+	backupScheduler.ScheduleRoutines([]*model.BackupRoutine{routine})
 }
 
 func TestBackupScheduler_DeleteJob(t *testing.T) {
@@ -137,7 +136,7 @@ func TestBackupScheduler_TriggerAdHocFullBackup(t *testing.T) {
 	routine := &model.BackupRoutine{Name: "routine-1"}
 	scheduler := NewMockJobScheduler(ctrl)
 	scheduler.EXPECT().ScheduleJob(
-		gomock.Cond(adHocJobMatcher("routine-1", model.BackupTypeFull)),
+		gomock.Cond(adHocJobMatcher(routine, model.BackupTypeFull)),
 		gomock.Any(),
 	).Return(nil)
 
@@ -150,7 +149,7 @@ func TestBackupScheduler_TriggerAdHocIncrementalBackup(t *testing.T) {
 	routine := &model.BackupRoutine{Name: "routine-1"}
 	scheduler := NewMockJobScheduler(ctrl)
 	scheduler.EXPECT().ScheduleJob(
-		gomock.Cond(adHocJobMatcher("routine-1", model.BackupTypeIncremental)),
+		gomock.Cond(adHocJobMatcher(routine, model.BackupTypeIncremental)),
 		gomock.Any(),
 	).Return(nil)
 
@@ -163,7 +162,7 @@ func TestBackupScheduler_TriggerAdHocBackup_EnforcesMinimumDelay(t *testing.T) {
 	routine := &model.BackupRoutine{Name: "routine-1"}
 	scheduler := NewMockJobScheduler(ctrl)
 	scheduler.EXPECT().ScheduleJob(
-		gomock.Cond(adHocJobMatcher("routine-1", model.BackupTypeFull)),
+		gomock.Cond(adHocJobMatcher(routine, model.BackupTypeFull)),
 		gomock.Cond(func(trigger quartz.Trigger) bool {
 			now := time.Now().UnixNano()
 			next, err := trigger.NextFireTime(now)
@@ -179,14 +178,15 @@ func TestBackupScheduler_TriggerAdHocBackup_EnforcesMinimumDelay(t *testing.T) {
 	require.NoError(t, bs.TriggerAdHocFullBackup(routine, 0))
 }
 
-func adHocJobMatcher(routineName string, backupType model.BackupType) func(*quartz.JobDetail) bool {
+// adHocJobMatcher matches the ad-hoc job for routine itself, not a copy of it.
+func adHocJobMatcher(routine *model.BackupRoutine, backupType model.BackupType) func(*quartz.JobDetail) bool {
 	return func(detail *quartz.JobDetail) bool {
 		job, ok := detail.Job().(*backupJob)
 		if !ok {
 			return false
 		}
 		return detail.JobKey().Group() == string(quartzGroupAdHoc) &&
-			job.routine.Name == routineName &&
+			job.routine == routine &&
 			job.backupType == backupType
 	}
 }

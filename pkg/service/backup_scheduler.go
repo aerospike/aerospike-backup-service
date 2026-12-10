@@ -69,7 +69,7 @@ func (s *BackupScheduler) ScheduleRoutines(routines []*model.BackupRoutine) {
 			continue
 		}
 
-		if err := s.scheduleRoutineBackups(routine.Copy()); err != nil {
+		if err := s.scheduleRoutineBackups(routine); err != nil {
 			slog.Error("Failed to schedule routine", attr.Routine(routine.Name), attr.Error(err))
 		}
 	}
@@ -128,7 +128,7 @@ func (s *BackupScheduler) triggerAdHocBackup(
 	delay time.Duration,
 	jt model.BackupType,
 ) error {
-	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine.Copy(), jt), adhocKey(routine.Name))
+	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine, jt), adhocKey(routine.Name))
 
 	return s.scheduler.ScheduleJob(jobDetail, quartz.NewRunOnceTrigger(max(delay, minAdHocBackupDelay)))
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/scanbackup/backupexecutor"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/aerospike/backup-go/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -184,7 +183,7 @@ func TestBackupExecutorError(t *testing.T) {
 		SourceCluster: &model.AerospikeCluster{},
 		BackupPolicy: &model.BackupPolicy{
 			RetryPolicy: &model.RetryPolicy{
-				MaxRetries: optional.Of(0),
+				MaxRetries: new(0),
 			},
 		},
 	}
@@ -215,7 +214,7 @@ func TestBackupHandlerError(t *testing.T) {
 		SourceCluster: &model.AerospikeCluster{},
 		BackupPolicy: &model.BackupPolicy{
 			RetryPolicy: &model.RetryPolicy{
-				MaxRetries: optional.Of(0),
+				MaxRetries: new(0),
 			},
 		},
 	}
@@ -250,7 +249,7 @@ func TestMetadataWriteError(t *testing.T) {
 		SourceCluster: &model.AerospikeCluster{},
 		BackupPolicy: &model.BackupPolicy{
 			RetryPolicy: &model.RetryPolicy{
-				MaxRetries: optional.Of(0),
+				MaxRetries: new(0),
 			},
 		},
 	}
@@ -494,8 +493,8 @@ func retryingRoutine(maxRetries int) *model.BackupRoutine {
 		SourceCluster: &model.AerospikeCluster{},
 		BackupPolicy: &model.BackupPolicy{
 			RetryPolicy: &model.RetryPolicy{
-				MaxRetries:  optional.Of(maxRetries),
-				BaseTimeout: optional.Of(time.Millisecond),
+				MaxRetries:  new(maxRetries),
+				BaseTimeout: new(time.Millisecond),
 			},
 		},
 	}
