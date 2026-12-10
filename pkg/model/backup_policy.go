@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
-	"github.com/aerospike/backup-go/models"
 )
 
 // BackupPolicy represents a scheduled backup policy.
@@ -89,14 +88,6 @@ func (p *BackupPolicy) WithClusterConfigOrDefault() bool {
 
 func (p *BackupPolicy) CompactOrDefault() bool {
 	return ptr.ValueOr(p.Compact, *defaultConfig.backupPolicy.Compact)
-}
-
-func (p *BackupPolicy) GetRetryPolicyOrDefault() *models.RetryPolicy {
-	if p.RetryPolicy != nil {
-		return p.RetryPolicy.Backup()
-	}
-
-	return defaultConfig.backupPolicy.RetryPolicy.Backup()
 }
 
 func (p *BackupPolicy) GetParallelOrDefault() int {
