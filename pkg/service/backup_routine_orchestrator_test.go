@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 )
@@ -20,8 +19,8 @@ func testRoutine() *model.BackupRoutine {
 		SourceCluster: &model.AerospikeCluster{},
 		BackupPolicy: &model.BackupPolicy{
 			RetryPolicy: &model.RetryPolicy{
-				BaseTimeout: optional.Of(100 * time.Millisecond),
-				MaxRetries:  optional.Of(1),
+				BaseTimeout: new(100 * time.Millisecond),
+				MaxRetries:  new(1),
 				Multiplier:  new(1.0),
 			},
 			WithClusterConfig: new(true),

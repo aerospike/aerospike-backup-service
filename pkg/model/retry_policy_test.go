@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -21,9 +20,9 @@ func TestRetryPolicy_Getters(t *testing.T) {
 		{
 			name: "every setting",
 			policy: &RetryPolicy{
-				BaseTimeout: optional.Of(1500 * time.Millisecond),
+				BaseTimeout: new(1500 * time.Millisecond),
 				Multiplier:  new(2.0),
-				MaxRetries:  optional.Of(0),
+				MaxRetries:  new(0),
 			},
 			wantTimeoutMs: new(1500), wantMultiplier: 2, wantMaxRetries: new(0),
 		},
