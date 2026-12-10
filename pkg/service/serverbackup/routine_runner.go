@@ -378,7 +378,7 @@ func (o *backupOperation) Status() *model.BackupRun {
 	defer o.mu.Unlock()
 
 	var done float64
-	var metrics models.Metrics
+	running := []*models.Metrics{{}} // with no job running the throughput is zero, not absent
 	jobs := make([]model.ServerBackupJob, 0, len(o.namespaces))
 	for _, ns := range o.namespaces {
 		if ns.job != nil {
@@ -391,14 +391,13 @@ func (o *backupOperation) Status() *model.BackupRun {
 		}
 
 		done += ns.progressPct / 100
-		metrics.RecordsPerSecond += ns.metrics.RecordsPerSecond
-		metrics.KilobytesPerSecond += ns.metrics.KilobytesPerSecond
+		running = append(running, &ns.metrics)
 	}
 
 	return &model.BackupRun{
 		StartTime: o.startTime,
 		Progress:  done / float64(len(o.namespaces)),
-		Server:    &model.ServerProgress{Jobs: jobs, Metrics: &metrics},
+		Server:    &model.ServerProgress{Jobs: jobs, Metrics: models.SumMetrics(running...)},
 	}
 }
 
