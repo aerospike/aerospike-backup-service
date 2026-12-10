@@ -144,7 +144,8 @@ func TestBackupExecutor_Run_Success(t *testing.T) {
 
 	wrapped, ok := handler.(*closeOnWaitBackupHandler)
 	require.True(t, ok)
-	assert.Equal(t, client, wrapped.client)
+	clientManager.EXPECT().Close(client).Times(1)
+	wrapped.release()
 }
 
 func TestRunBackup_ConfigError(t *testing.T) {

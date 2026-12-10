@@ -91,7 +91,7 @@ func logWriter(config *model.LoggerConfig) (io.Writer, error) {
 		return os.Stdout, nil
 	}
 
-	return &ignoreWriter{}, nil
+	return io.Discard, nil
 }
 
 // probeLogFile creates the log file's directory and opens the file for appending the way
@@ -111,14 +111,6 @@ func probeLogFile(filename string) error {
 	}
 
 	return f.Close()
-}
-
-type ignoreWriter struct{}
-
-var _ io.Writer = (*ignoreWriter)(nil)
-
-func (*ignoreWriter) Write(_ []byte) (n int, err error) {
-	return 0, nil
 }
 
 // ToExitVal returns an exit value for the error.

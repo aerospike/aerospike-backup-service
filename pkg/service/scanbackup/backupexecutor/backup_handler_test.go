@@ -2,6 +2,7 @@ package backupexecutor
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
@@ -27,9 +28,8 @@ func TestCloseOnWaitBackupHandler(t *testing.T) {
 	clientManager.EXPECT().Close(client).Times(1)
 
 	handler := &closeOnWaitBackupHandler{
-		inner:         inner,
-		client:        client,
-		clientManager: clientManager,
+		inner:   inner,
+		release: sync.OnceFunc(func() { clientManager.Close(client) }),
 	}
 
 	require.NoError(t, handler.Wait(t.Context()))
@@ -53,9 +53,8 @@ func TestCloseOnWaitBackupHandler_WaitErrorStillClosesClient(t *testing.T) {
 	clientManager.EXPECT().Close(client).Times(1)
 
 	handler := &closeOnWaitBackupHandler{
-		inner:         inner,
-		client:        client,
-		clientManager: clientManager,
+		inner:   inner,
+		release: sync.OnceFunc(func() { clientManager.Close(client) }),
 	}
 
 	require.ErrorIs(t, handler.Wait(t.Context()), waitErr)

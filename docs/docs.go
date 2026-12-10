@@ -3923,7 +3923,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -3979,7 +3979,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"

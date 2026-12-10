@@ -124,20 +124,11 @@ func (e *backupRetentionManager) deleteIncrementalBackups(
 }
 
 func getTimestamps(backups []model.BackupDetails) []time.Time {
-	timeSet := make(map[time.Time]struct{}, len(backups))
-
+	times := make([]time.Time, 0, len(backups))
 	for _, obj := range backups {
-		timeSet[obj.Created] = struct{}{}
+		times = append(times, obj.Created)
 	}
+	slices.SortFunc(times, time.Time.Compare)
 
-	times := make([]time.Time, 0, len(timeSet))
-	for t := range timeSet {
-		times = append(times, t)
-	}
-
-	slices.SortFunc(times, func(a, b time.Time) int {
-		return a.Compare(b)
-	})
-
-	return times
+	return slices.CompactFunc(times, time.Time.Equal)
 }

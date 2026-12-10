@@ -12,7 +12,7 @@ import (
 type ListenerConfig struct {
 	// Disabled controls whether the listener is disabled.
 	Disabled bool `yaml:"disabled,omitempty" json:"disabled,omitempty" default:"false"`
-	// The address to listen on.
+	// The address to listen on. An IPv6 address is given without brackets.
 	Address string `yaml:"address,omitempty" json:"address,omitempty" default:"0.0.0.0" example:"0.0.0.0"`
 	// HTTP rate limiter configuration.
 	Rate *RateLimiterConfig `yaml:"rate,omitempty" json:"rate,omitempty"`
@@ -32,6 +32,9 @@ type ListenerConfig struct {
 }
 
 func (l *ListenerConfig) validate() error {
+	if strings.ContainsAny(l.Address, "[]") {
+		return fmt.Errorf("address must be given without brackets, e.g. :: rather than [::]: %s", l.Address)
+	}
 	if l.ContextPath != "" && !strings.HasPrefix(l.ContextPath, "/") {
 		return fmt.Errorf("context-path must start with a slash: %s", l.ContextPath)
 	}

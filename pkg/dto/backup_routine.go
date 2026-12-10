@@ -225,17 +225,17 @@ func validatePartitionEntry(entry string) error {
 }
 
 func validatePartitionRange(entry string) error {
-	parts := strings.SplitN(entry, "-", 2)
-	if len(parts) != 2 {
+	startStr, countStr, ok := strings.Cut(entry, "-")
+	if !ok {
 		return fmt.Errorf("invalid range format: %q", entry)
 	}
 
-	start, err := strconv.Atoi(parts[0])
+	start, err := strconv.Atoi(startStr)
 	if err != nil || start < 0 || start > 4095 {
 		return fmt.Errorf("invalid start in range %q: must be int between 0 and 4095", entry)
 	}
 
-	count, err := strconv.Atoi(parts[1])
+	count, err := strconv.Atoi(countStr)
 	if err != nil || count < 1 || start+count > 4096 {
 		return fmt.Errorf("invalid count in range %q: must be >=1 and start+count <= 4096", entry)
 	}
