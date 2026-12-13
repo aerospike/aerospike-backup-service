@@ -1,8 +1,8 @@
 name: Integration test
 
-# Runs the integration tests against unreleased Aerospike server images in JFrog: the stock nodes
-# start the nightly master build, and the server-side backup suite starts the newest build of the
-# server branch that has server-side backup. The images are private: the job pulls them with a
+# Runs the integration tests against Aerospike server images in JFrog: the stock nodes start the
+# nightly master build, and the server-side backup suite starts the 8.2.1 release, the first with
+# server-side backup. The images are private: the job pulls them with a
 # JFrog token it gets over OIDC, which GitHub does not grant to pull requests from forks. Those
 # run against the published image, without the server-side backup suite.
 
@@ -17,9 +17,9 @@ on:
       aerospike-tag:
         description: Tag of aerospike-server-enterprise the stock nodes start
         default: latest
-      server-backup-branch:
-        description: Server branch whose newest preview image the server-side backup suite starts
-        default: backup-restore2
+      server-backup-tag:
+        description: Tag of aerospike-server-enterprise the server-side backup suite starts
+        default: 8.2.1.0
       shards:
         description: Processes the tests are split over
         default: '8'
@@ -30,6 +30,8 @@ permissions:
 
 env:
   IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-dev-local/aerospike-server-enterprise
+  # Released images.
+  RELEASE_IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-prod-public-local/aerospike-server-enterprise
   PRIVATE_IMAGES: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
@@ -80,33 +82,22 @@ jobs:
         env:
           REGISTRY: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}
           AEROSPIKE_TAG: ${{ inputs.aerospike-tag || 'latest' }}
-          SERVER_BACKUP_BRANCH: ${{ inputs.server-backup-branch || 'backup-restore2' }}
+          SERVER_BACKUP_TAG: ${{ inputs.server-backup-tag || '8.2.1.0' }}
         run: |
           jf docker login "$REGISTRY"
 
-          # The newest preview image of the branch: its tags carry the branch, the version and
-          # the build time.
-          query=$(jq -nc --arg path "aerospike-server-enterprise/preview-${SERVER_BACKUP_BRANCH}-*" \
-            '{repo: "database-docker-dev-local", path: {"$match": $path}, name: "list.manifest.json"}')
-          server_tag=$(jf rt curl -s -XPOST /api/search/aql -H 'Content-Type: text/plain' \
-            -d "items.find($query).include(\"repo\",\"path\",\"name\",\"created\").sort({\"\$desc\":[\"created\"]}).limit(1)" \
-            | jq -r '.results[0].path // empty | sub("^aerospike-server-enterprise/"; "")')
-          if [[ -z "$server_tag" ]]; then
-            echo "::error::No preview image of server branch $SERVER_BACKUP_BRANCH"
-            exit 1
-          fi
-
           {
             echo "ABS_IT_AEROSPIKE_IMAGE=$IMAGE_REPO:$AEROSPIKE_TAG"
-            echo "ABS_IT_SERVER_IMAGE=$IMAGE_REPO:$server_tag"
+            echo "ABS_IT_SERVER_IMAGE=$RELEASE_IMAGE_REPO:$SERVER_BACKUP_TAG"
           } >> "$GITHUB_ENV"
           {
             echo "| Suite | Image | Version |"
             echo "|---|---|---|"
-            for image in "$IMAGE_REPO:$AEROSPIKE_TAG" "$IMAGE_REPO:$server_tag"; do
+            for suite in "stock nodes=$IMAGE_REPO:$AEROSPIKE_TAG" "server-side backup=$RELEASE_IMAGE_REPO:$SERVER_BACKUP_TAG"; do
+              image="${suite#*=}"
               docker pull -q "$image" > /dev/null
               version=$(docker inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.version" }} ({{ index .Config.Labels "org.opencontainers.image.revision" }})')
-              echo "| $([[ $image == *preview-* ]] && echo server-side backup || echo stock nodes) | \`${image##*/}\` | $version |"
+              echo "| ${suite%%=*} | \`${image##*/}\` | $version |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
