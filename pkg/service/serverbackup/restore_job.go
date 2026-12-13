@@ -268,14 +268,29 @@ func (j *restoreJob) openNamespace(ctx context.Context) error {
 	return nil
 }
 
+// errNotResumed stands in for the status of a job that a restarted node reports as active without
+// running it. The node resumes the job once the cluster confirms it, which a cluster that
+// restarted as a whole never does.
+var errNotResumed = errors.New("a node that restarted has not resumed the job")
+
 // poll polls the job until settled reports that the wait is over, and returns the last status, as
-// pollJob does.
+// pollJob does. A job that is not resumed counts as having no status, so pollJob gives up on it
+// after unobservedJobTimeout.
 func (j *restoreJob) poll(
 	ctx context.Context,
 	settled func(*infomodels.ResponseRestoreState) (bool, error),
 ) (*infomodels.ResponseRestoreState, error) {
 	fetch := func(ctx context.Context) (*infomodels.ResponseRestoreState, error) {
-		return j.infoClient.GetRestoreStatus(ctx, j.namespace, j.serverJobID)
+		status, err := j.infoClient.GetRestoreStatus(ctx, j.namespace, j.serverJobID)
+		if err != nil {
+			return nil, err
+		}
+
+		if status.Placeholder && status.State == infomodels.RestoreStateActive {
+			return nil, errNotResumed
+		}
+
+		return status, nil
 	}
 
 	return pollJob(ctx, j.logger, restoreJobKind, j.serverJobID, fetch, settled)

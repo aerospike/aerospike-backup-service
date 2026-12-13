@@ -659,6 +659,57 @@ func TestRestoreJob_Wait_UnobservedJob(t *testing.T) {
 	}
 }
 
+// notResumedStatus is the status of a strict restore that a node which restarted during it has
+// not resumed.
+var notResumedStatus = &infomodels.ResponseRestoreState{
+	State: infomodels.RestoreStateActive, NsState: infomodels.NamespaceStatePreparing, Placeholder: true,
+}
+
+// TestRestoreJob_Wait_ResumedAfterRestart checks that a job is not released while a restarted node
+// takes its time to resume it.
+func TestRestoreJob_Wait_ResumedAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+		gomock.InOrder(
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").
+				Return(notResumedStatus, nil).Times(pollsWithinTimeout),
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(completeStatus, nil),
+		)
+
+		require.NoError(t, newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(t.Context()))
+	})
+}
+
+// TestRestoreJob_Wait_NeverResumed checks that a job no node resumes for unobservedJobTimeout, as
+// after a restart of the whole cluster, is released, and that its namespace opens although the job
+// never ends by itself.
+func TestRestoreJob_Wait_NeverResumed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+		gomock.InOrder(
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").
+				Return(notResumedStatus, nil).MinTimes(pollsUntilUnobserved).MaxTimes(pollsUntilUnobserved+1),
+			// The server answers ok to the abort of a job that no node runs.
+			infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(nil),
+			infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil),
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(notResumedStatus, nil),
+			// The opened node ends the job, which is a status again.
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(
+				&infomodels.ResponseRestoreState{
+					State: infomodels.RestoreStateFailed, NsState: infomodels.NamespaceStateNone, Placeholder: true,
+				}, nil),
+		)
+
+		err := newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(t.Context())
+
+		require.EqualError(t, err, "server restore job not observed for 10m0s: "+errNotResumed.Error())
+	})
+}
+
 // TestRestoreJob_Wait_NamespaceNotOpen checks that a cleanup whose namespace does not open within
 // cleanupTimeout reports it.
 func TestRestoreJob_Wait_NamespaceNotOpen(t *testing.T) {
