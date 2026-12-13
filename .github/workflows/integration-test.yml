@@ -19,7 +19,7 @@ on:
         default: latest
       server-backup-tag:
         description: Tag of aerospike-server-enterprise the server-side backup suite starts
-        default: 8.2.1.0
+        default: 8.2.1.0-82_20261210T001415Z
       shards:
         description: Processes the tests are split over
         default: '8'
@@ -30,8 +30,6 @@ permissions:
 
 env:
   IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-dev-local/aerospike-server-enterprise
-  # Released images.
-  RELEASE_IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-prod-public-local/aerospike-server-enterprise
   PRIVATE_IMAGES: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
@@ -82,18 +80,19 @@ jobs:
         env:
           REGISTRY: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}
           AEROSPIKE_TAG: ${{ inputs.aerospike-tag || 'latest' }}
-          SERVER_BACKUP_TAG: ${{ inputs.server-backup-tag || '8.2.1.0' }}
+          # The build published as 8.2.1.0: the job's token cannot read the repository of released images.
+          SERVER_BACKUP_TAG: ${{ inputs.server-backup-tag || '8.2.1.0-82_20261210T001415Z' }}
         run: |
           jf docker login "$REGISTRY"
 
           {
             echo "ABS_IT_AEROSPIKE_IMAGE=$IMAGE_REPO:$AEROSPIKE_TAG"
-            echo "ABS_IT_SERVER_IMAGE=$RELEASE_IMAGE_REPO:$SERVER_BACKUP_TAG"
+            echo "ABS_IT_SERVER_IMAGE=$IMAGE_REPO:$SERVER_BACKUP_TAG"
           } >> "$GITHUB_ENV"
           {
             echo "| Suite | Image | Version |"
             echo "|---|---|---|"
-            for suite in "stock nodes=$IMAGE_REPO:$AEROSPIKE_TAG" "server-side backup=$RELEASE_IMAGE_REPO:$SERVER_BACKUP_TAG"; do
+            for suite in "stock nodes=$IMAGE_REPO:$AEROSPIKE_TAG" "server-side backup=$IMAGE_REPO:$SERVER_BACKUP_TAG"; do
               image="${suite#*=}"
               docker pull -q "$image" > /dev/null
               version=$(docker inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.version" }} ({{ index .Config.Labels "org.opencontainers.image.revision" }})')
