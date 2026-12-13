@@ -3,7 +3,6 @@ package dto
 import (
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 )
@@ -63,8 +62,8 @@ type BaseRestorePolicy struct {
 	// The bins to restore (optional, an empty list implies restoring all bins).
 	BinList []string `json:"bin-list,omitempty" example:"bin1,bin2"  extensions:"x-nullable,x-backup-mode=scan"`
 	// Base64 encoded filter expression: a record is restored at its newest backed-up version that
-	// matches it, or not at all. When mode is strict the namespace is cleared first, so the
-	// records left out are deleted.
+	// matches the expression, or not at all. When mode is strict the namespace is cleared first,
+	// so the records left out are deleted.
 	FilterExpression string `yaml:"filter-exp,omitempty" json:"filter-exp,omitempty" example:"kwOTUQKjYWdlGQ==" extensions:"x-nullable,x-backup-mode=server"`
 	// Replace records. This controls how records from the backup overwrite existing records in
 	// the namespace. By default, restoring a record from a backup only replaces the bins
@@ -201,12 +200,6 @@ func (p *TimestampRestorePolicy) Validate() error {
 		return nil
 	}
 	return p.BaseRestorePolicy.Validate()
-}
-
-// withoutWhitespace drops the line breaks and spaces that wrapping adds to a base64 value. Base64
-// holds none of its own, and the server's restore command cannot carry a line break.
-func withoutWhitespace(value string) string {
-	return strings.Join(strings.Fields(value), "")
 }
 
 func (p *BaseRestorePolicy) validateExistingRecordPolicy() error {

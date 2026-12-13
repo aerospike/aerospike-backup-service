@@ -3208,7 +3208,7 @@ const docTemplate = `{
                     "example": 86400
                 },
                 "filter-exp": {
-                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches it, or not at all. When mode is strict the namespace is cleared first, so the\nrecords left out are deleted.",
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
                     "type": "string",
                     "x-backup-mode": "server",
                     "x-nullable": true,
@@ -4334,7 +4334,7 @@ const docTemplate = `{
                     "example": 86400
                 },
                 "filter-exp": {
-                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches it, or not at all. When mode is strict the namespace is cleared first, so the\nrecords left out are deleted.",
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
                     "type": "string",
                     "x-backup-mode": "server",
                     "x-nullable": true,

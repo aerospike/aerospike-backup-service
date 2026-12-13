@@ -129,8 +129,8 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 
 // TestServerRestoreOptions restores one backup several times, each with one restore policy
 // option, and checks its effect: tps and parallel become the server job's restore-rps and number
-// of worker threads, extra-ttl moves a restored record's expiry out by that much, set-list
-// restores only the sets it names: two of the backup's three, and filter-exp restores only the
+// of worker threads, extra-ttl moves a restored record's expiry out by that much, and set-list
+// restores only the sets it names, two of the backup's three. filter-exp restores only the
 // records it matches, in either mode. Each strict restore clears the namespace first.
 func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	const (

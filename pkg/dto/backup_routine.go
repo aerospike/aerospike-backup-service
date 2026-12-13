@@ -148,10 +148,11 @@ func (r *BackupRoutine) Validate() error {
 	if err := validateUniqueNonEmpty(nodeListField, r.NodeList); err != nil {
 		return err
 	}
-	if r.FilterExpression != "" && len(r.SetList) > 1 {
+	filterExpression := withoutWhitespace(r.FilterExpression)
+	if filterExpression != "" && len(r.SetList) > 1 {
 		return errors.New("filter-exp cannot be used when backing up multiple sets")
 	}
-	if err := validateFilterExpression(r.FilterExpression); err != nil {
+	if err := validateFilterExpression(filterExpression); err != nil {
 		return err
 	}
 
@@ -183,6 +184,12 @@ func validateFilterExpression(filterExpression string) error {
 	}
 
 	return nil
+}
+
+// withoutWhitespace drops the line breaks and spaces that wrapping adds to a base64 value. Base64
+// holds none of its own, and a server info command cannot carry a line break.
+func withoutWhitespace(value string) string {
+	return strings.Join(strings.Fields(value), "")
 }
 
 // validateCron rejects an expression that does not parse or will never fire again, such as one
@@ -306,7 +313,7 @@ func (r *BackupRoutine) ToModel(
 		RackList:         r.RackList,
 		PartitionList:    r.PartitionList,
 		NodeList:         r.NodeList,
-		FilterExpression: r.FilterExpression,
+		FilterExpression: withoutWhitespace(r.FilterExpression),
 		Disabled:         r.Disabled,
 	}, nil
 }
