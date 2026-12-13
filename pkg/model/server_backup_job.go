@@ -23,4 +23,8 @@ type ServerBackupJob struct {
 	// RecordsReadFailed counts the records the server could not read. When it is above zero the
 	// backup lacks those records, even if the job's state is COMPLETE.
 	RecordsReadFailed uint64
+	// Consistency is what the backup achieved. It is empty until the backup commits.
+	Consistency BackupConsistency
+	// FallbackReason tells why a best-effort backup fell back to fuzzy.
+	FallbackReason string
 }
