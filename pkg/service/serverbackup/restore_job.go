@@ -232,7 +232,8 @@ func (j *restoreJob) releaseNamespace(ctx context.Context) error {
 	}
 
 	if err := j.openNamespace(ctx); err != nil {
-		return fmt.Errorf("failed to open namespace %s after server restore %s: %w", j.namespace, j.serverJobID, err)
+		return fmt.Errorf("failed to open namespace %s after server restore %s, open it with the info command "+
+			"'restore-open:namespace=%s': %w", j.namespace, j.serverJobID, j.namespace, err)
 	}
 
 	return nil
@@ -246,38 +247,22 @@ func (j *restoreJob) abort(ctx context.Context) error {
 	return nil
 }
 
-// openNamespace sends restore-open once the job has ended, then waits until the namespace is
-// open. The server applies an abort and an open asynchronously. A node that finishes aborting
-// after restore-open closes the namespace again, so the job must have ended on every node first.
+// openNamespace sends restore-open and waits up to cleanupTimeout until the namespace is open on
+// every node. It does not wait for the job to end first: a node that is still stopping opens once
+// it has stopped, and a node that restarted during the restore never reports that the job ended.
 func (j *restoreJob) openNamespace(ctx context.Context) error {
-	if err := j.pollUntil(ctx, "end", (*infomodels.ResponseRestoreState).IsFinished); err != nil {
-		return err
-	}
-
 	if err := j.infoClient.OpenRestore(ctx, j.namespace); err != nil {
 		return err
 	}
 
-	open := func(status *infomodels.ResponseRestoreState) bool {
-		return status.NsState == infomodels.NamespaceStateNone
-	}
-
-	return j.pollUntil(ctx, "open the namespace", open)
-}
-
-// pollUntil polls the job for at most cleanupTimeout, until done accepts its status. step says
-// what the job is waited to do, as the error words it: "end", "open the namespace".
-func (j *restoreJob) pollUntil(
-	ctx context.Context,
-	step string,
-	done func(*infomodels.ResponseRestoreState) bool,
-) error {
-	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	pollCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
 	defer cancel()
 
-	_, err := j.poll(ctx, func(status *infomodels.ResponseRestoreState) (bool, error) { return done(status), nil })
+	_, err := j.poll(pollCtx, func(status *infomodels.ResponseRestoreState) (bool, error) {
+		return status.NsState == infomodels.NamespaceStateNone, nil
+	})
 	if err != nil {
-		return fmt.Errorf("the job did not %s: %w", step, err)
+		return fmt.Errorf("the namespace is not open on every node: %w", err)
 	}
 
 	return nil
