@@ -233,8 +233,8 @@ func (j *restoreJob) releaseNamespace(ctx context.Context) error {
 	}
 
 	if err := j.openNamespace(ctx); err != nil {
-		return fmt.Errorf("failed to open namespace %s after server restore %s, open it with the info command "+
-			"'restore-open:namespace=%s': %w", j.namespace, j.serverJobID, j.namespace, err)
+		return fmt.Errorf("failed to open namespace %s after server restore %s, if it stays closed open it with "+
+			"the info command 'restore-open:namespace=%s': %w", j.namespace, j.serverJobID, j.namespace, err)
 	}
 
 	return nil
@@ -248,14 +248,14 @@ func (j *restoreJob) abort(ctx context.Context) error {
 	return nil
 }
 
-// openNamespace sends restore-open and waits up to cleanupTimeout until the job has ended and the
-// namespace is open on every node. A node that is still stopping opens once it has stopped.
+// openNamespace sends restore-open and waits until the job has ended and the namespace is open on
+// every node: up to cleanupTimeout for each. A node that is still stopping opens once it has stopped.
 func (j *restoreJob) openNamespace(ctx context.Context) error {
 	if err := j.infoClient.OpenRestore(ctx, j.namespace); err != nil {
 		return err
 	}
 
-	pollCtx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	pollCtx, cancel := context.WithTimeout(ctx, 2*cleanupTimeout)
 	defer cancel()
 
 	_, err := j.poll(pollCtx, func(status *infomodels.ResponseRestoreState) (bool, error) {

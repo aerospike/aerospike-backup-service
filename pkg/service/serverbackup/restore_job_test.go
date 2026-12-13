@@ -671,8 +671,8 @@ func TestRestoreJob_Wait_UnobservedJob(t *testing.T) {
 
 				require.ErrorContains(t, err, "server restore job not observed for 10m0s: "+statusErr.Error())
 				require.ErrorContains(t, err, "failed to abort server restore job")
-				require.ErrorContains(t, err, "failed to open namespace bar after server restore job, open it with "+
-					"the info command 'restore-open:namespace=bar': "+statusErr.Error())
+				require.ErrorContains(t, err, "failed to open namespace bar after server restore job, if it stays "+
+					"closed open it with the info command 'restore-open:namespace=bar': "+statusErr.Error())
 			})
 		})
 	}
@@ -747,8 +747,8 @@ func TestRestoreJob_Wait_NamespaceNotOpen(t *testing.T) {
 
 		err := newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(ctx)
 
-		require.ErrorContains(t, err, "failed to open namespace bar after server restore job, open it with the "+
-			"info command 'restore-open:namespace=bar': the namespace is not open on every node: "+
+		require.ErrorContains(t, err, "failed to open namespace bar after server restore job, if it stays closed open it "+
+			"with the info command 'restore-open:namespace=bar': the namespace is not open on every node: "+
 			"context deadline exceeded")
 	})
 }
