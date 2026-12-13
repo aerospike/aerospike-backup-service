@@ -145,6 +145,25 @@ func TestStartRestore_SkipsIndexesAndUDFs(t *testing.T) {
 	startAndWait(t, infoClient, policy, chainBackup(fullID))
 }
 
+func TestStartRestore_FilterExpression(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, request *infomodels.RequestRestore) (string, error) {
+			assert.Equal(t, "kwOTUQKjYWdlGQ==", request.FilterExp)
+
+			return restoreJobID, nil
+		})
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(completeStatus, nil)
+
+	policy := strictPolicy
+	policy.FilterExpression = "kwOTUQKjYWdlGQ=="
+
+	startAndWait(t, infoClient, policy, chainBackup(fullID))
+}
+
 // TestStartRestore_FuzzyOptions checks that the server gets the write options a fuzzy restore sets,
 // and none it leaves unset.
 func TestStartRestore_FuzzyOptions(t *testing.T) {

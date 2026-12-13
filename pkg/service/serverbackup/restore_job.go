@@ -41,6 +41,7 @@ func startRestore(
 	common, err := withStorage(infomodels.RequestCommon{
 		Namespace: namespace,
 		SetList:   strings.Join(policy.SetList, ","),
+		FilterExp: policy.FilterExpression,
 		NoIndexes: policy.NoIndexes,
 		NoUDFs:    policy.NoUdfs,
 	}, first.Storage, folder)

@@ -130,8 +130,8 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 // TestServerRestoreOptions restores one backup several times, each with one restore policy
 // option, and checks its effect: tps and parallel become the server job's restore-rps and number
 // of worker threads, extra-ttl moves a restored record's expiry out by that much, and set-list
-// restores only the sets it names: two of the backup's three. Each strict restore clears the
-// namespace first.
+// restores only the sets it names, two of the backup's three. filter-exp restores only the
+// records it matches, in either mode. Each strict restore clears the namespace first.
 func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	const (
 		ttl      = time.Hour
@@ -183,6 +183,28 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 		s.NotNil(s.recordBins("setA", 0), "setA record not restored")
 		s.NotNil(s.recordBins(setName, 0), setName+" record not restored")
 		s.Nil(s.recordBins("setB", 0), "setB record restored")
+	})
+
+	// age > 1 leaves out the record of setName.
+	ageFilter, err := as.ExpGreater(as.ExpIntBin(ageBin), as.ExpIntVal(1)).Base64()
+	s.Require().NoError(err)
+	assertFiltered := func(status dto.RestoreJobStatus) {
+		s.Nil(s.recordBins(setName, 0), setName+" record restored")
+		s.NotNil(s.recordBins("setA", 0), "setA record not restored")
+		s.NotNil(s.recordBins("setB", 0), "setB record not restored")
+		s.GreaterOrEqual(status.SkippedRecords, uint64(1), "the filtered-out record is not counted as skipped")
+	}
+
+	s.Run("filter_exp_strict", func() {
+		assertFiltered(s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{FilterExpression: ageFilter}))
+	})
+
+	s.Run("filter_exp_fuzzy", func() {
+		s.emptyNamespace(serverNamespace)
+
+		assertFiltered(s.restoreBackup(e, backup.Key, &dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{
+			Mode: dto.RestoreModeFuzzy, FilterExpression: ageFilter,
+		}}))
 	})
 }
 
