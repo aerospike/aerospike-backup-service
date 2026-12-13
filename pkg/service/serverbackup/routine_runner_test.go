@@ -116,7 +116,7 @@ func expectCompleteJobs(infoClient *aerospike.MockInfoGetter, requests *[]infomo
 	infoClient.EXPECT().GetBackupStatus(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, jobID string) (*infomodels.ResponseBackupState, error) {
 			return &infomodels.ResponseBackupState{
-				JobID: jobID, State: infomodels.BackupStateComplete, ProgressPct: 100,
+				JobID: jobID, State: infomodels.BackupStateComplete, ProgressPct: 100, FinishTime: jobFinish,
 			}, nil
 		}).AnyTimes()
 }
@@ -147,7 +147,7 @@ func TestRoutineRunner_Run_NamespacesTogether(t *testing.T) {
 				}
 
 				return &infomodels.ResponseBackupState{
-					JobID: jobID, State: infomodels.BackupStateComplete, ProgressPct: 100,
+					JobID: jobID, State: infomodels.BackupStateComplete, ProgressPct: 100, FinishTime: jobFinish,
 				}, nil
 			}).AnyTimes()
 		runner, routine := newTestRunner(ctrl, infoClient, "bar", "baz")
@@ -216,12 +216,13 @@ func TestRoutineRunner_Run_CancelAborts(t *testing.T) {
 			func(_ context.Context, jobID string) (*infomodels.ResponseBackupState, error) {
 				mu.Lock()
 				defer mu.Unlock()
-				state := infomodels.BackupStateBaseScanActive
 				if aborted[jobID] {
-					state = infomodels.BackupStateAborted
+					return &infomodels.ResponseBackupState{
+						JobID: jobID, State: infomodels.BackupStateAborted, FinishTime: jobFinish,
+					}, nil
 				}
 
-				return &infomodels.ResponseBackupState{JobID: jobID, State: state}, nil
+				return &infomodels.ResponseBackupState{JobID: jobID, State: infomodels.BackupStateBaseScanActive}, nil
 			}).AnyTimes()
 		infoClient.EXPECT().AbortBackup(gomock.Any(), gomock.Any()).DoAndReturn(
 			func(_ context.Context, jobID string) error {
@@ -436,11 +437,12 @@ func TestRoutineRunner_BackupNamespaces_Failures(t *testing.T) {
 			return "job-" + request.Namespace, nil
 		}).Times(3)
 	infoClient.EXPECT().GetBackupStatus(gomock.Any(), "job-baz").Return(&infomodels.ResponseBackupState{
-		JobID: "job-baz", Namespace: "baz", State: infomodels.BackupStateAborted, ErrorReason: "disk full",
-		AbortOrigin: infomodels.AbortOriginServer,
+		JobID: "job-baz", Namespace: "baz", State: infomodels.BackupStateFailed, ErrorReason: "disk full",
+		FinishTime: jobFinish,
 	}, nil)
 	infoClient.EXPECT().GetBackupStatus(gomock.Any(), "job-qux").Return(&infomodels.ResponseBackupState{
 		JobID: "job-qux", Namespace: "qux", State: infomodels.BackupStateComplete, ProgressPct: 100,
+		FinishTime: jobFinish,
 	}, nil)
 	routine := &model.BackupRoutine{
 		Storage:      &model.S3Storage{Bucket: "bucket", S3Region: "us-east-1"},
@@ -453,10 +455,10 @@ func TestRoutineRunner_BackupNamespaces_Failures(t *testing.T) {
 		discardLogger)
 
 	require.EqualError(t, err, "namespace bar: failed to start server backup: refused\n"+
-		"namespace baz: server backup job-baz was aborted (abort origin: server): disk full")
+		"namespace baz: server backup job-baz failed: disk full")
 	assert.Equal(t, []model.ServerBackupJob{
-		{JobID: "job-baz", Namespace: "baz", State: "ABORTED", ErrorReason: "disk full", AbortOrigin: "server"},
-		{JobID: "job-qux", Namespace: "qux", State: "COMPLETE"},
+		{JobID: "job-baz", Namespace: "baz", State: "FAILED", ErrorReason: "disk full", FinishTime: &jobFinish},
+		{JobID: "job-qux", Namespace: "qux", State: "COMPLETE", FinishTime: &jobFinish},
 	}, operation.Status().Server.Jobs)
 	assert.InDelta(t, 1, operation.Status().Progress, 1e-9, "a failed namespace counts as done")
 }
@@ -510,11 +512,76 @@ func TestRoutineRunner_BackupNamespaces_NotS3(t *testing.T) {
 	require.EqualError(t, err, "namespace bar: server backup requires S3 storage, got *model.LocalStorage")
 }
 
+// The times of a server job that has finished.
+var (
+	jobStart  = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
+	jobFinish = jobStart.Add(time.Minute)
+)
+
+// TestBackupJob_Wait_UntilFinished checks that Wait takes the job's outcome from the status that
+// has a finish time, not from an earlier one in a state a job ends in.
+func TestBackupJob_Wait_UntilFinished(t *testing.T) {
+	t.Parallel()
+
+	status := func(state infomodels.BackupState, finish time.Time) *infomodels.ResponseBackupState {
+		return &infomodels.ResponseBackupState{JobID: fullID, Namespace: "test", State: state, FinishTime: finish}
+	}
+	tests := []struct {
+		name      string
+		early     infomodels.BackupState
+		final     infomodels.BackupState
+		wantErr   string
+		wantState string
+	}{
+		{
+			name:      "complete on every node, then flushed",
+			early:     infomodels.BackupStateComplete,
+			final:     infomodels.BackupStateComplete,
+			wantState: "COMPLETE",
+		},
+		{
+			name:      "failed, then aborted by the server",
+			early:     infomodels.BackupStateFailed,
+			final:     infomodels.BackupStateAborted,
+			wantErr:   "server backup " + fullID + " was aborted",
+			wantState: "ABORTED",
+		},
+		{
+			name:      "complete, then a final flush failed",
+			early:     infomodels.BackupStateComplete,
+			final:     infomodels.BackupStateFailed,
+			wantErr:   "server backup " + fullID + " failed",
+			wantState: "FAILED",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+			gomock.InOrder(
+				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(status(tt.early, time.Time{}), nil),
+				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(status(tt.final, jobFinish), nil),
+			)
+			operation := newBackupOperation(func() {}, 1)
+
+			err := newTestBackupJob(infoClient, operation).Wait(t.Context())
+
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tt.wantErr)
+			}
+			assert.Equal(t, []model.ServerBackupJob{
+				{JobID: fullID, Namespace: "test", State: tt.wantState, FinishTime: &jobFinish},
+			}, operation.Status().Server.Jobs)
+		})
+	}
+}
+
 func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 	t.Parallel()
 
-	jobStart := time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
-	jobFinish := jobStart.Add(time.Minute)
 	running := &infomodels.ResponseBackupState{
 		JobID: fullID, Namespace: "test", State: infomodels.BackupStateBaseScanActive,
 	}
@@ -539,14 +606,27 @@ func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 			},
 		},
 		{
+			name: "failed",
+			// A job that fails before it starts has no start time.
+			final: &infomodels.ResponseBackupState{
+				JobID: fullID, Namespace: "test", State: infomodels.BackupStateFailed, ErrorReason: "s3 PUT 403",
+				FinishTime: jobFinish,
+			},
+			wantErr: "server backup " + fullID + " failed: s3 PUT 403",
+			wantJob: model.ServerBackupJob{
+				JobID: fullID, Namespace: "test", State: "FAILED", ErrorReason: "s3 PUT 403", FinishTime: &jobFinish,
+			},
+		},
+		{
 			name: "aborted on the server",
 			final: &infomodels.ResponseBackupState{
 				JobID: fullID, Namespace: "test", State: infomodels.BackupStateAborted,
-				ErrorReason: "node left", AbortOrigin: infomodels.AbortOriginCluster,
+				ErrorReason: "node left", AbortOrigin: infomodels.AbortOriginCluster, FinishTime: jobFinish,
 			},
 			wantErr: "server backup " + fullID + " was aborted (abort origin: cluster): node left",
 			wantJob: model.ServerBackupJob{
 				JobID: fullID, Namespace: "test", State: "ABORTED", ErrorReason: "node left", AbortOrigin: "cluster",
+				FinishTime: &jobFinish,
 			},
 		},
 	}
@@ -557,60 +637,6 @@ func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
 			gomock.InOrder(
 				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(running, nil),
-				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(tt.final, nil),
-			)
-			operation := newBackupOperation(func() {}, 1)
-
-			err := newTestBackupJob(infoClient, operation).Wait(t.Context())
-
-			if tt.wantErr == "" {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, tt.wantErr)
-			}
-			assert.Equal(t, []model.ServerBackupJob{tt.wantJob}, operation.Status().Server.Jobs)
-		})
-	}
-}
-
-// TestBackupJob_Wait_FailedIsNotFinal checks that Wait keeps polling a job that reports FAILED, a
-// node's failure, until the job aborts on every node or completes.
-func TestBackupJob_Wait_FailedIsNotFinal(t *testing.T) {
-	t.Parallel()
-
-	failed := &infomodels.ResponseBackupState{
-		JobID: fullID, Namespace: "test", State: infomodels.BackupStateFailed, ErrorReason: "s3 PUT 403",
-	}
-	tests := []struct {
-		name    string
-		final   *infomodels.ResponseBackupState
-		wantErr string
-		wantJob model.ServerBackupJob
-	}{
-		{
-			name: "aborted on every node",
-			final: &infomodels.ResponseBackupState{
-				JobID: fullID, Namespace: "test", State: infomodels.BackupStateAborted,
-				ErrorReason: "s3 PUT 403", AbortOrigin: infomodels.AbortOriginServer,
-			},
-			wantErr: "server backup " + fullID + " was aborted (abort origin: server): s3 PUT 403",
-			wantJob: model.ServerBackupJob{
-				JobID: fullID, Namespace: "test", State: "ABORTED", ErrorReason: "s3 PUT 403", AbortOrigin: "server",
-			},
-		},
-		{
-			name:    "completed",
-			final:   &infomodels.ResponseBackupState{JobID: fullID, Namespace: "test", State: infomodels.BackupStateComplete},
-			wantJob: model.ServerBackupJob{JobID: fullID, Namespace: "test", State: "COMPLETE"},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
-			gomock.InOrder(
-				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(failed, nil),
 				infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(tt.final, nil),
 			)
 			operation := newBackupOperation(func() {}, 1)
@@ -656,7 +682,7 @@ func TestBackupJob_Wait_WarnsOfDegradedBackup(t *testing.T) {
 			infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
 			infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(&infomodels.ResponseBackupState{
 				JobID: fullID, Namespace: "test", State: infomodels.BackupStateComplete,
-				RecsReadFailed: tt.recsReadFailed, FallbackReason: tt.fallbackReason,
+				RecsReadFailed: tt.recsReadFailed, FallbackReason: tt.fallbackReason, FinishTime: jobFinish,
 			}, nil)
 			var logs bytes.Buffer
 			job := newTestBackupJob(infoClient, newBackupOperation(func() {}, 1))
@@ -700,6 +726,7 @@ func TestBackupJob_Wait_Canceled_RecordsAbortedJob(t *testing.T) {
 		}, nil),
 		infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).Return(&infomodels.ResponseBackupState{
 			JobID: fullID, Namespace: "test", State: infomodels.BackupStateAborted, AbortOrigin: infomodels.AbortOriginOperator,
+			FinishTime: jobFinish,
 		}, nil),
 	)
 	operation := newBackupOperation(func() {}, 1)
@@ -710,7 +737,7 @@ func TestBackupJob_Wait_Canceled_RecordsAbortedJob(t *testing.T) {
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, []model.ServerBackupJob{
-		{JobID: fullID, Namespace: "test", State: "ABORTED", AbortOrigin: "operator"},
+		{JobID: fullID, Namespace: "test", State: "ABORTED", AbortOrigin: "operator", FinishTime: &jobFinish},
 	}, operation.Status().Server.Jobs)
 }
 
@@ -799,7 +826,9 @@ func TestBackupJob_Wait_ObservedAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				active := &infomodels.ResponseBackupState{JobID: fullID, State: infomodels.BackupStateBaseScanActive}
-				complete := &infomodels.ResponseBackupState{JobID: fullID, State: infomodels.BackupStateComplete}
+				complete := &infomodels.ResponseBackupState{
+					JobID: fullID, State: infomodels.BackupStateComplete, FinishTime: jobFinish,
+				}
 				infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
 				unread := func() *gomock.Call {
 					return infoClient.EXPECT().GetBackupStatus(gomock.Any(), fullID).
@@ -814,7 +843,9 @@ func TestBackupJob_Wait_ObservedAgain(t *testing.T) {
 				operation := newBackupOperation(func() {}, 1)
 
 				require.NoError(t, newTestBackupJob(infoClient, operation).Wait(t.Context()))
-				assert.Equal(t, []model.ServerBackupJob{{JobID: fullID, State: "COMPLETE"}}, operation.Status().Server.Jobs)
+				assert.Equal(t, []model.ServerBackupJob{
+					{JobID: fullID, State: "COMPLETE", FinishTime: &jobFinish},
+				}, operation.Status().Server.Jobs)
 			})
 		})
 	}

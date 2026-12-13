@@ -17,7 +17,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -145,7 +144,8 @@ func (s *ServerBuildSuite) abortRunningBackups() {
 	ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
 		running := false
 		for id, job := range statusRows(s.info("backup-status")) {
-			if serverJobEnded(job["state"]) {
+			// The server reports a job's finish time once the job has finished on the node.
+			if job["finish_time"] != "" {
 				continue
 			}
 
@@ -159,11 +159,6 @@ func (s *ServerBuildSuite) abortRunningBackups() {
 		return !running
 	})
 	s.Require().True(ok, "backup jobs still running %s after they were aborted", serverJobTimeout)
-}
-
-// serverJobEnded reports whether state is one a server job ends in.
-func serverJobEnded(state string) bool {
-	return slices.Contains([]string{"COMPLETE", "ABORTED"}, state)
 }
 
 // serverBuildFile returns the path in env, or else defaultPath under the home directory. It
@@ -431,7 +426,7 @@ func (s *ServerBuildSuite) listsActiveServerJob(running *dto.RunningJob) bool {
 	s.Equal(serverNamespace, job.Namespace)
 	s.Equal(running.DoneRecords, job.RecordsBackedUp, "records done are the job's")
 
-	return !serverJobEnded(job.State)
+	return job.FinishTime == nil
 }
 
 func getRunningJob(state dto.RoutineState, backupType model.BackupType) *dto.RunningJob {
