@@ -3,6 +3,7 @@ package dto
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 )
@@ -166,11 +167,7 @@ func (p *BaseRestorePolicy) Validate() error {
 	if err := validateNames("bin-list", p.BinList, checkBinName); err != nil {
 		return err
 	}
-	if err := validateFilterExpression(p.FilterExpression); err != nil {
-		return err
-	}
-	// The base64 decoder skips line breaks, which the server's restore command cannot carry.
-	if err := validateInfoValue("filter-exp", p.FilterExpression); err != nil {
+	if err := validateFilterExpression(withoutWhitespace(p.FilterExpression)); err != nil {
 		return err
 	}
 
@@ -206,6 +203,12 @@ func (p *TimestampRestorePolicy) Validate() error {
 	return p.BaseRestorePolicy.Validate()
 }
 
+// withoutWhitespace drops the line breaks and spaces that wrapping adds to a base64 value. Base64
+// holds none of its own, and the server's restore command cannot carry a line break.
+func withoutWhitespace(value string) string {
+	return strings.Join(strings.Fields(value), "")
+}
+
 func (p *BaseRestorePolicy) validateExistingRecordPolicy() error {
 	if p.Replace != nil && *p.Replace && p.Unique != nil && *p.Unique {
 		return errValidationMutuallyExclusive("replace", "unique")
@@ -236,7 +239,7 @@ func (p *BaseRestorePolicy) ToModel() *model.RestorePolicy {
 		Namespace:          p.Namespace.ToModel(),
 		SetList:            p.SetList,
 		BinList:            p.BinList,
-		FilterExpression:   p.FilterExpression,
+		FilterExpression:   withoutWhitespace(p.FilterExpression),
 		Replace:            p.Replace,
 		Unique:             p.Unique,
 		NoGeneration:       p.NoGeneration,
