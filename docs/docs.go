@@ -3081,7 +3081,7 @@ const docTemplate = `{
                     "example": 10
                 },
                 "skipped-records": {
-                    "description": "The number of records dropped because they didn't contain any of the\nselected bins or didn't belong to any of the selected sets.",
+                    "description": "The number of records dropped because they didn't contain any of the\nselected bins, didn't belong to any of the selected sets or didn't match the filter\nexpression.",
                     "type": "integer",
                     "format": "int64",
                     "example": 4
@@ -3206,6 +3206,13 @@ const docTemplate = `{
                     "type": "integer",
                     "default": 0,
                     "example": 86400
+                },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
                 },
                 "ignore-record-error": {
                     "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
@@ -4339,6 +4346,13 @@ const docTemplate = `{
                     "type": "integer",
                     "default": 0,
                     "example": 86400
+                },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
                 },
                 "ignore-record-error": {
                     "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",

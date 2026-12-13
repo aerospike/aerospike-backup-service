@@ -179,9 +179,9 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampWorkflow() {
 
 // TestServerRestoreByTimestampIntoEmptyNamespace restores a full and an incremental backup by
 // timestamp into a namespace that holds no records, in each restore mode, then in fuzzy mode into
-// the live namespace. An empty namespace is where restore by timestamp switches a scan restore to
-// the unique policy, which applies a chain newest first; the server takes a chain only full backup
-// first.
+// the live namespace, then with a filter-exp in each mode. An empty namespace is where restore by
+// timestamp switches a scan restore to the unique policy, which applies a chain newest first; the
+// server takes a chain only full backup first.
 func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 	e := s.setupEnv(s.serverBackupConfig)
 
@@ -216,6 +216,24 @@ func (s *ServerBackupSuite) TestServerRestoreByTimestampIntoEmptyNamespace() {
 		s.Equal(dto.RestoreSuccess, status.Status)
 		s.assertRecordsIn(s.client, serverNamespace, []int{2, 3})
 	})
+
+	// age < 2 matches key 0 only in the full backup and key 1 in no backup, so key 0 comes back
+	// with its older value and key 1 not at all.
+	ageFilter, err := as.ExpLess(as.ExpIntBin(ageBin), as.ExpIntVal(2)).Base64()
+	s.Require().NoError(err)
+	for _, mode := range []dto.RestoreMode{dto.RestoreModeStrict, dto.RestoreModeFuzzy} {
+		s.Run("filter_exp_"+string(mode), func() {
+			s.emptyNamespace(serverNamespace)
+			request := timestampRestoreRequest(time.Now(), mode)
+			request.Policy.FilterExpression = ageFilter
+
+			status := s.restoreWithin(e, e.baseURL+"/v1/restore/timestamp", request, serverJobTimeout)
+
+			s.Empty(status.Error)
+			s.assertRecordsIn(s.client, serverNamespace, []int{1})
+			s.Nil(s.recordBins(setName, 1), "a record no backup version of which matches was restored")
+		})
+	}
 }
 
 // TestServerRestoreByTimestampCumulativeWorkflow mirrors TestRestoreByTimestampCumulativeWorkflow
