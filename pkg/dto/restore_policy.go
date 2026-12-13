@@ -61,6 +61,10 @@ type BaseRestorePolicy struct {
 	SetList []string `json:"set-list,omitempty" example:"set1,set2" extensions:"x-nullable"`
 	// The bins to restore (optional, an empty list implies restoring all bins).
 	BinList []string `json:"bin-list,omitempty" example:"bin1,bin2"  extensions:"x-nullable,x-backup-mode=scan"`
+	// Base64 encoded filter expression: a record is restored at its newest backed-up version that
+	// matches it, or not at all. When mode is strict the namespace is cleared first, so the
+	// records left out are deleted.
+	FilterExpression string `yaml:"filter-exp,omitempty" json:"filter-exp,omitempty" example:"kwOTUQKjYWdlGQ==" extensions:"x-nullable,x-backup-mode=server"`
 	// Replace records. This controls how records from the backup overwrite existing records in
 	// the namespace. By default, restoring a record from a backup only replaces the bins
 	// contained in the backup; all other bins of an existing record remain untouched.
@@ -162,6 +166,13 @@ func (p *BaseRestorePolicy) Validate() error {
 	if err := validateNames("bin-list", p.BinList, checkBinName); err != nil {
 		return err
 	}
+	if err := validateFilterExpression(p.FilterExpression); err != nil {
+		return err
+	}
+	// The base64 decoder skips line breaks, which the server's restore command cannot carry.
+	if err := validateInfoValue("filter-exp", p.FilterExpression); err != nil {
+		return err
+	}
 
 	if err := p.EncryptionPolicy.Validate(); err != nil {
 		return fmt.Errorf("invalid encryption policy: %w", err)
@@ -225,6 +236,7 @@ func (p *BaseRestorePolicy) ToModel() *model.RestorePolicy {
 		Namespace:          p.Namespace.ToModel(),
 		SetList:            p.SetList,
 		BinList:            p.BinList,
+		FilterExpression:   p.FilterExpression,
 		Replace:            p.Replace,
 		Unique:             p.Unique,
 		NoGeneration:       p.NoGeneration,

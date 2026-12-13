@@ -75,6 +75,7 @@ func validateRestorePolicy(policy *model.RestorePolicy, config *model.Config) er
 			option{"max-inflight", policy.MaxInflight != nil},
 			option{"ignore-record-error", policy.IgnoreRecordError != nil},
 			option{"apply-metadata-last", policy.ApplyMetadataLast != nil},
+			option{"filter-exp", policy.FilterExpression != ""},
 		)
 	}
 

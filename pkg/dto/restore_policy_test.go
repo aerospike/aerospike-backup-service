@@ -26,10 +26,25 @@ func TestRestorePolicy_ValidPolicy(t *testing.T) {
 			NoUdfs:             new(false),
 			SetList:            []string{"set1", "set2"},
 			BinList:            []string{"bin1", "bin2"},
+			FilterExpression:   "kwOTUQKjYWdlGQ==",
 		},
 	}
 	err := policy.Validate()
 	require.NoError(t, err)
+}
+
+func TestRestorePolicy_InvalidFilterExpression(t *testing.T) {
+	for _, tt := range []struct {
+		value   string
+		wantErr string
+	}{
+		{value: "invalid-exp", wantErr: "failed to parse filter expression"},
+		{value: "kwOTUQKjYWdl\nGQ==", wantErr: "a line break"},
+	} {
+		policy := &RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{FilterExpression: tt.value}}
+
+		require.ErrorContains(t, policy.Validate(), tt.wantErr)
+	}
 }
 
 func TestRestorePolicy_NilPolicy(t *testing.T) {

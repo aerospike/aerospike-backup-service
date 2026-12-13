@@ -148,7 +148,10 @@ func (r *BackupRoutine) Validate() error {
 	if err := validateUniqueNonEmpty(nodeListField, r.NodeList); err != nil {
 		return err
 	}
-	if err := validateFilterExpression(r.FilterExpression, r.SetList); err != nil {
+	if r.FilterExpression != "" && len(r.SetList) > 1 {
+		return errors.New("filter-exp cannot be used when backing up multiple sets")
+	}
+	if err := validateFilterExpression(r.FilterExpression); err != nil {
 		return err
 	}
 
@@ -171,12 +174,9 @@ func validateRoutineSelectorExclusivity(partitionList string, rackList []int, no
 
 // validateFilterExpression checks that filter-exp carries the encoding the Aerospike client
 // expects, leaving that encoding the client's business rather than this package's.
-func validateFilterExpression(filterExpression string, setList []string) error {
+func validateFilterExpression(filterExpression string) error {
 	if filterExpression == "" {
 		return nil
-	}
-	if len(setList) > 1 {
-		return errors.New("filter-exp cannot be used when backing up multiple sets")
 	}
 	if _, err := as.ExpFromBase64(filterExpression); err != nil {
 		return fmt.Errorf("failed to parse filter expression: %w", err)
