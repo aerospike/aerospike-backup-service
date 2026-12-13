@@ -631,8 +631,8 @@ func TestRestoreJob_Wait_ObservedAgain(t *testing.T) {
 }
 
 // TestRestoreJob_Wait_UnobservedJob checks that a job with no status for unobservedJobTimeout is
-// released: the namespace is opened even though the abort failed, and the error names the command
-// that opens it.
+// released: restore-open is sent even though the abort failed, and its error names the command
+// that opens the namespace.
 func TestRestoreJob_Wait_UnobservedJob(t *testing.T) {
 	t.Parallel()
 

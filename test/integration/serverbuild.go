@@ -33,10 +33,9 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// Environment variables naming the Aerospike server build ServerBuildSuite runs. Server-side
-// backup is not in a published image yet, so the suite runs a locally built asd, or an
-// unpublished image of a server branch that has it. Unset, the files default to where the server
-// repositories build them under ~/work; the suite skips when they are not there.
+// Environment variables naming the Aerospike server build ServerBuildSuite runs: a locally built
+// asd, or a server image with server-side backup (8.2.1 or later). Unset, the files default to
+// where the server repositories build them under ~/work; the suite skips when they are not there.
 const (
 	// envServerImage is an image whose asd has server-side backup. Set, the suite starts it in
 	// place of the asd binary.

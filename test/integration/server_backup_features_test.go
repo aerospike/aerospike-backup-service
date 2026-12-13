@@ -187,11 +187,11 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 }
 
 // TestServerRestoreCancel cancels a strict restore through POST /v1/restore/cancel and checks that
-// ABS aborts the job and opens the namespace to clients again: once while the server hydrates the
-// namespace, and once after a restart of the cluster. The server cannot resume the job after that
-// restart: the node keeps the namespace closed and reports the job as active without running it.
+// ABS opens the namespace to clients again: while the server hydrates the namespace, and after a
+// restart of the cluster, which the job does not survive.
 func (s *ServerBackupSuite) TestServerRestoreCancel() {
-	const records = 50
+	// At the 5 records a second of the restore, enough to outlast a restart of the node.
+	const records = 300
 
 	ages := make([]int, records)
 	for i := range ages {

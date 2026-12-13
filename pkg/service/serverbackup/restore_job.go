@@ -247,9 +247,8 @@ func (j *restoreJob) abort(ctx context.Context) error {
 	return nil
 }
 
-// openNamespace sends restore-open and waits up to cleanupTimeout until the namespace is open on
-// every node. It does not wait for the job to end first: a node that is still stopping opens once
-// it has stopped, and a node that restarted during the restore never reports that the job ended.
+// openNamespace sends restore-open and waits up to cleanupTimeout until the job has ended and the
+// namespace is open on every node. A node that is still stopping opens once it has stopped.
 func (j *restoreJob) openNamespace(ctx context.Context) error {
 	if err := j.infoClient.OpenRestore(ctx, j.namespace); err != nil {
 		return err
@@ -259,7 +258,8 @@ func (j *restoreJob) openNamespace(ctx context.Context) error {
 	defer cancel()
 
 	_, err := j.poll(pollCtx, func(status *infomodels.ResponseRestoreState) (bool, error) {
-		return status.NsState == infomodels.NamespaceStateNone, nil
+		// The merged namespace state is also NONE while some node is still READY.
+		return status.IsFinished() && status.NsState == infomodels.NamespaceStateNone, nil
 	})
 	if err != nil {
 		return fmt.Errorf("the namespace is not open on every node: %w", err)
@@ -269,13 +269,11 @@ func (j *restoreJob) openNamespace(ctx context.Context) error {
 }
 
 // errNotResumed stands in for the status of a job that a restarted node reports as active without
-// running it. The node resumes the job once the cluster confirms it, which a cluster that
-// restarted as a whole never does.
+// running it: the node resumes only once the cluster confirms the job.
 var errNotResumed = errors.New("a node that restarted has not resumed the job")
 
 // poll polls the job until settled reports that the wait is over, and returns the last status, as
-// pollJob does. A job that is not resumed counts as having no status, so pollJob gives up on it
-// after unobservedJobTimeout.
+// pollJob does. A job that is not resumed counts as having no status.
 func (j *restoreJob) poll(
 	ctx context.Context,
 	settled func(*infomodels.ResponseRestoreState) (bool, error),
