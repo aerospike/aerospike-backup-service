@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -164,18 +163,6 @@ type RestoreJobsHolder struct {
 	*collections.SafeMap[model.RestoreJobID, *restoreJob]
 }
 
-type JobNotFoundError struct {
-	JobID model.RestoreJobID
-}
-
-func (e *JobNotFoundError) Error() string {
-	return fmt.Sprintf("restore job with ID %d not found", e.JobID)
-}
-
-func NewJobNotFoundError(id model.RestoreJobID) *JobNotFoundError {
-	return &JobNotFoundError{JobID: id}
-}
-
 // ErrRestorePrerequisitesFailed is wrapped by a restore that was refused before it started. The
 // job is then logged as a warning, not as an error.
 var ErrRestorePrerequisitesFailed = errors.New("restore pre-requisites failed")
@@ -294,5 +281,5 @@ func (h *RestoreJobsHolder) getJob(id model.RestoreJobID) (*restoreJob, error) {
 		return job, nil
 	}
 
-	return nil, NewJobNotFoundError(id)
+	return nil, model.NotFound("job", id)
 }

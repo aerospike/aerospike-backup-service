@@ -24,11 +24,7 @@ var backupConsistencies = []BackupConsistency{
 
 // Validate checks that the backup consistency is supported.
 func (c BackupConsistency) Validate() error {
-	if _, ok := canonicalEnum(c, backupConsistencies); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("consistency", c, backupConsistencies)
+	return validateEnum("consistency", c, backupConsistencies)
 }
 
 // ToModel converts the DTO backup consistency to the model type.

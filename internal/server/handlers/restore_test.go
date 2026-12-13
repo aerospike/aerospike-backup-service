@@ -247,7 +247,7 @@ func TestService_RestoreStatusHandler(t *testing.T) {
 			name:       "job not found",
 			jobIDParam: "5",
 			setupMock: func(m *service.MockRestoreManager) {
-				m.EXPECT().JobStatus(model.RestoreJobID(5)).Return(nil, service.NewJobNotFoundError(5))
+				m.EXPECT().JobStatus(model.RestoreJobID(5)).Return(nil, model.NotFound("job", model.RestoreJobID(5)))
 			},
 			expectedStatus: http.StatusNotFound,
 		},
@@ -487,7 +487,7 @@ func TestService_CancelRestoreHandler(t *testing.T) {
 			name:       "job not found",
 			jobIDParam: "5",
 			setupMock: func(m *service.MockRestoreManager) {
-				m.EXPECT().CancelRestore(model.RestoreJobID(5)).Return(service.NewJobNotFoundError(5))
+				m.EXPECT().CancelRestore(model.RestoreJobID(5)).Return(model.NotFound("job", model.RestoreJobID(5)))
 			},
 			expectedStatus: http.StatusNotFound,
 		},
@@ -498,7 +498,7 @@ func TestService_CancelRestoreHandler(t *testing.T) {
 				m.EXPECT().CancelRestore(model.RestoreJobID(5)).Return(errors.New("boom"))
 			},
 			expectedStatus: http.StatusInternalServerError,
-			expectedError:  "failed to cancel restore",
+			expectedError:  "boom",
 		},
 		{
 			name:       "success",

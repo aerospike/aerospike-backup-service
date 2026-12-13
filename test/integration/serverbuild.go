@@ -35,10 +35,13 @@ import (
 )
 
 // Environment variables naming the Aerospike server build ServerBuildSuite runs. Server-side
-// backup is not in a published image yet, so the suite runs a locally built asd. Unset, they
-// default to where the server repositories build it under ~/work; the suite skips when the
-// files are not there.
+// backup is not in a published image yet, so the suite runs a locally built asd, or an
+// unpublished image of a server branch that has it. Unset, the files default to where the server
+// repositories build them under ~/work; the suite skips when they are not there.
 const (
+	// envServerImage is an image whose asd has server-side backup. Set, the suite starts it in
+	// place of the asd binary.
+	envServerImage = "ABS_IT_SERVER_IMAGE"
 	// envServerBinary is the path of the asd binary, built for Linux on the Docker host's
 	// architecture.
 	envServerBinary = "ABS_IT_ASD_BINARY"
@@ -65,6 +68,9 @@ const (
 	otherNamespace = "baz"
 	// serverJobTimeout bounds how long a server backup or restore job may take.
 	serverJobTimeout = 2 * time.Minute
+	// serverInfoTimeout bounds the tests' info commands, truncates included. The node can take
+	// seconds to answer one that changes SMD, such as a truncate undo right after a backup.
+	serverInfoTimeout = 10 * time.Second
 	// truncatePollInterval is how often emptyNamespace asks whether a truncate, which takes
 	// milliseconds, has ended.
 	truncatePollInterval = 20 * time.Millisecond
@@ -95,12 +101,24 @@ type ServerBuildSuite struct {
 // SetupSuite starts the cluster and MinIO, or skips the suite when the server build is not
 // configured.
 func (s *ServerBuildSuite) SetupSuite() {
+	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
+	image, binds := s.serverNodeImage()
+
+	s.seedNode, s.client = s.startServerBuild(image, append(binds, featuresConf+":/etc/aerospike/features.conf:ro"))
+	s.s3Endpoint = s.startSharedMinIO()
+}
+
+// serverNodeImage returns the image the node starts and the binds it needs: the envServerImage
+// image as it is, or else the local asd binary in the image it was built in.
+func (s *ServerBuildSuite) serverNodeImage() (string, []string) {
+	if image := os.Getenv(envServerImage); image != "" {
+		return image, nil
+	}
+
 	binary := s.serverBuildFile(envServerBinary,
 		"work/aerospike-server/target/Linux-"+linuxArch[runtime.GOARCH]+"/bin/asd")
-	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
 
-	s.seedNode, s.client = s.startServerBuild(binary, featuresConf)
-	s.s3Endpoint = s.startSharedMinIO()
+	return serverBuildImage, []string{binary + ":/usr/bin/asd:ro"}
 }
 
 // SetupTest ends the backups left running, empties the namespaces and gives ABS the s3Profile
@@ -264,18 +282,15 @@ func (s *ServerBuildSuite) assertNoClusterConfiguration(storagePath, key string)
 	s.False(uploaded, "backup %s holds a configuration file", key)
 }
 
-// startServerBuild starts a single-node cluster from the asd binary and feature key file on
-// this host, and connects a client to it.
-func (s *ServerBuildSuite) startServerBuild(binary, featuresConf string) (dto.SeedNode, *as.Client) {
+// startServerBuild starts a single-node cluster from image with the host files binds mounts, and
+// connects a client to it.
+func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.SeedNode, *as.Client) {
 	ctx := s.T().Context()
 
-	node, err := testcontainers.Run(ctx, serverBuildImage,
+	node, err := testcontainers.Run(ctx, image,
 		testcontainers.WithExposedPorts(serverPort),
 		testcontainers.WithHostConfigModifier(func(hostConfig *container.HostConfig) {
-			hostConfig.Binds = append(hostConfig.Binds,
-				binary+":/usr/bin/asd:ro",
-				featuresConf+":/etc/aerospike/features.conf:ro",
-			)
+			hostConfig.Binds = append(hostConfig.Binds, binds...)
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{
@@ -308,6 +323,7 @@ func (s *ServerBuildSuite) startServerBuild(binary, featuresConf string) (dto.Se
 	client, err := as.NewClient(host, int(port.Num()))
 	s.Require().NoError(err)
 	s.T().Cleanup(client.Close)
+	client.DefaultInfoPolicy.Timeout = serverInfoTimeout
 
 	return dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
 }
@@ -625,7 +641,7 @@ func (s *ServerBuildSuite) info(command string) string {
 	node, err := s.client.Cluster().GetRandomNode()
 	s.Require().NoError(err)
 
-	response, err := node.RequestInfo(as.NewInfoPolicy(), command)
+	response, err := node.RequestInfo(s.client.DefaultInfoPolicy, command)
 	s.Require().NoError(err)
 
 	return response[command]

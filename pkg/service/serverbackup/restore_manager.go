@@ -85,7 +85,7 @@ func (m *restoreManager) restoreBackup(
 		return err
 	}
 
-	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
+	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, logger)
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (m *restoreManager) restoreToTime(
 		return err
 	}
 
-	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
+	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, logger)
 	if err != nil {
 		return fmt.Errorf("failed to get client for cluster %s: %w", request.DestinationCluster.Label(), err)
 	}

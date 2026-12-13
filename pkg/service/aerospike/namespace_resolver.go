@@ -37,7 +37,7 @@ func (r *clusterNamespaceResolver) ResolveNamespaces(
 		return routine.Namespaces, nil
 	}
 
-	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, nil, logger)
+	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)
 	}

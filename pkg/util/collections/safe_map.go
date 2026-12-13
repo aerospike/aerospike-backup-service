@@ -16,13 +16,9 @@ func NewSafeMap[K comparable, V any]() *SafeMap[K, V] {
 
 // Load retrieves a value by key.
 func (s *SafeMap[K, V]) Load(key K) (V, bool) {
-	var zeroValue V
-	if s == nil {
-		return zeroValue, false
-	}
-
 	value, ok := s.m.Load(key)
 	if !ok {
+		var zeroValue V
 		return zeroValue, false
 	}
 
@@ -31,11 +27,6 @@ func (s *SafeMap[K, V]) Load(key K) (V, bool) {
 
 // LoadOrStore retrieves a value by key if it exists; otherwise, it stores the provided default value.
 func (s *SafeMap[K, V]) LoadOrStore(key K, defaultValue V) V {
-	if s == nil {
-		var zeroValue V
-		return zeroValue
-	}
-
 	actual, _ := s.m.LoadOrStore(key, defaultValue)
 
 	return cast[V](actual)

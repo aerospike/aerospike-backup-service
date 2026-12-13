@@ -1910,9 +1910,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "conn-timeout": {
-                    "description": "The connection timeout in milliseconds.",
+                    "description": "The initial connection timeout in milliseconds; must be positive.",
                     "type": "integer",
                     "default": 30000,
+                    "minimum": 1,
                     "example": 5000
                 },
                 "credentials": {
@@ -3826,9 +3827,10 @@ const docTemplate = `{
                     "example": 8080
                 },
                 "timeout": {
-                    "description": "Timeout in milliseconds.",
+                    "description": "Timeout in milliseconds; must be positive.",
                     "type": "integer",
-                    "default": 1000
+                    "default": 1000,
+                    "minimum": 1
                 }
             }
         },
@@ -3921,7 +3923,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -3977,7 +3979,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"

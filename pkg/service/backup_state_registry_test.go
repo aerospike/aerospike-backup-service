@@ -222,7 +222,7 @@ func TestFailedHistoryScanKeepsPreviousLastRun(t *testing.T) {
 				IntervalCron: "@daily",
 				Timezone:     model.NewServiceLocation("", nil),
 			}
-			registry.getTracker(routineName).setLastRun(previous)
+			registry.getTracker(routineName).setLastRun(t.Context(), previous)
 			registry.getTracker(routineName).markScanDone()
 
 			err := registry.scanSingleRoutineHistory(t.Context(), routine)
@@ -232,6 +232,37 @@ func TestFailedHistoryScanKeepsPreviousLastRun(t *testing.T) {
 			assert.Equal(t, previous, stat.LastRunTime)
 		})
 	}
+}
+
+func TestSupersededHistoryScanKeepsNewerLastRun(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	now := time.Now()
+	stale := model.NewFullBackupTime(now.Add(-time.Hour))
+	newer := model.NewFullBackupTime(now)
+
+	historyMgr := NewMockHistoryManager(ctrl)
+	registry := newTestBackupStateRegistry(historyMgr, nil)
+	tracker := registry.getTracker(routineName)
+	routine := &model.BackupRoutine{
+		Name:         routineName,
+		IntervalCron: "@daily",
+		Timezone:     model.NewServiceLocation("", nil),
+	}
+
+	// A newer scan starts and stores its result after this scan's storage read has finished.
+	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, *model.BackupRoutine) (*model.BackupTime, error) {
+			newerCtx, done := tracker.startScan(t.Context())
+			defer done()
+			require.True(t, tracker.setLastRun(newerCtx, newer))
+
+			return stale, nil
+		})
+
+	err := registry.scanSingleRoutineHistory(t.Context(), routine)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, newer, registry.GetRoutineState(routine).LastRunTime)
 }
 
 func TestGetAllCurrentStats(t *testing.T) {

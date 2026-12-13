@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 type S3Storage struct {
@@ -45,17 +47,9 @@ func (s *S3Storage) String() string {
 }
 
 func (s *S3Storage) GetStorageClass() StorageClass {
-	if s.StorageClass == nil {
-		return StorageClass{}
-	}
-
-	return *s.StorageClass
+	return ptr.ValueOrZero(s.StorageClass)
 }
 
 func (s *S3Storage) GetPartSizeOrDefault() int {
-	if s.MinPartSize != nil {
-		return *s.MinPartSize
-	}
-
-	return DefaultPartSize
+	return ptr.ValueOr(s.MinPartSize, DefaultPartSize)
 }

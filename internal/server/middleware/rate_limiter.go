@@ -3,7 +3,6 @@ package middleware
 import (
 	"container/list"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"sync"
@@ -40,17 +39,12 @@ func RateLimiter(config *model.RateLimiterConfig) Middleware {
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ipStr, _, err := net.SplitHostPort(r.RemoteAddr)
+			addrPort, err := netip.ParseAddrPort(r.RemoteAddr)
 			if err != nil {
 				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 				return
 			}
-			ipAddr, err := netip.ParseAddr(ipStr)
-			if err != nil {
-				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
-				return
-			}
-			ipAddr = ipAddr.Unmap()
+			ipAddr := addrPort.Addr().Unmap()
 
 			if whitelist.isAllowed(ipAddr) || limiters.Allow(ipAddr) {
 				next.ServeHTTP(w, r)

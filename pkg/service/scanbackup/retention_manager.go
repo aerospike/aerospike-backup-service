@@ -1,6 +1,7 @@
 package scanbackup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -51,8 +52,8 @@ func (e *backupRetentionManager) ApplyRetention(ctx context.Context, routine *mo
 	}
 
 	timestamps := getTimestamps(fullBackups)
-	if policy.FullBackups.Present {
-		if err := e.deleteFullBackups(ctx, timestamps, policy.FullBackups.Value, routine, fullBackups); err != nil {
+	if policy.FullBackups != nil {
+		if err := e.deleteFullBackups(ctx, timestamps, *policy.FullBackups, routine, fullBackups); err != nil {
 			return fmt.Errorf("failed to delete excess full backups: %w", err)
 		}
 	}
@@ -60,9 +61,9 @@ func (e *backupRetentionManager) ApplyRetention(ctx context.Context, routine *mo
 	// Incremental backups cannot exist without their corresponding full backup.
 	// If retention policy is not set for incremental (meaning keep all incrementals for existing fulls),
 	// delete them based on full backups.
-	effectiveIncrementalRetention := policy.IncrBackups.Or(policy.FullBackups)
-	if effectiveIncrementalRetention.Present {
-		if err := e.deleteIncrementalBackups(ctx, timestamps, effectiveIncrementalRetention.Value, routine); err != nil {
+	effectiveIncrementalRetention := cmp.Or(policy.IncrBackups, policy.FullBackups)
+	if effectiveIncrementalRetention != nil {
+		if err := e.deleteIncrementalBackups(ctx, timestamps, *effectiveIncrementalRetention, routine); err != nil {
 			return fmt.Errorf("failed to delete excess incremental backups: %w", err)
 		}
 	}
@@ -123,20 +124,11 @@ func (e *backupRetentionManager) deleteIncrementalBackups(
 }
 
 func getTimestamps(backups []model.BackupDetails) []time.Time {
-	timeSet := make(map[time.Time]struct{}, len(backups))
-
+	times := make([]time.Time, 0, len(backups))
 	for _, obj := range backups {
-		timeSet[obj.Created] = struct{}{}
+		times = append(times, obj.Created)
 	}
+	slices.SortFunc(times, time.Time.Compare)
 
-	times := make([]time.Time, 0, len(timeSet))
-	for t := range timeSet {
-		times = append(times, t)
-	}
-
-	slices.SortFunc(times, func(a, b time.Time) int {
-		return a.Compare(b)
-	})
-
-	return times
+	return slices.CompactFunc(times, time.Time.Equal)
 }

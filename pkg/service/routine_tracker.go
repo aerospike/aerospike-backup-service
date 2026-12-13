@@ -35,10 +35,11 @@ type routineTracker struct {
 // newRoutineTracker creates a new, initialized tracker.
 func newRoutineTracker() *routineTracker {
 	return &routineTracker{
-		scanDone: make(chan struct{}), // open = blocks until first scan completes
-		handlers: make(map[model.BackupType]RoutineBackupHandler),
-		lastRun:  model.NewNoBackupTime(),
-		lastJobs: make(map[model.BackupType][]model.ServerBackupJob),
+		scanDone:   make(chan struct{}), // open = blocks until first scan completes
+		handlers:   make(map[model.BackupType]RoutineBackupHandler),
+		lastRun:    model.NewNoBackupTime(),
+		lastJobs:   make(map[model.BackupType][]model.ServerBackupJob),
+		scanCancel: func() {},
 	}
 }
 
@@ -68,7 +69,7 @@ func (t *routineTracker) getState(timeout time.Duration) (*trackerSnapshot, erro
 			return nil, context.DeadlineExceeded
 		}
 
-		// If a new scan started while we were waiting (beginScan closes the
+		// If a new scan started while we were waiting (startScan closes the
 		// old channel and installs a new one), loop to wait for the new scan.
 		t.mu.RLock()
 		if t.scanDone == done {
@@ -113,16 +114,21 @@ func (t *routineTracker) clearBackup(backupType model.BackupType) {
 	delete(t.handlers, backupType)
 }
 
-// setLastRun updates the history state from a storage scan result.
-// It replaces the entire lastRun value, making storage the single source of truth.
+// setLastRun stores the result of the scan that runs under scanCtx and reports whether it did.
+// A newer scan cancels scanCtx under the same lock, so an older scan can never overwrite its result.
 // The scan cancel handle is not touched here: each scan owns its handle and releases it when
 // it returns, and by the time one scan stores its result a newer scan may already have
-// installed its own handle, which has to stay reachable for cancelScan to end that scan.
-func (t *routineTracker) setLastRun(lastRun *model.BackupTime) {
+// installed its own handle, which has to stay reachable for startScan to end that scan.
+func (t *routineTracker) setLastRun(scanCtx context.Context, lastRun *model.BackupTime) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if scanCtx.Err() != nil {
+		return false
+	}
 	t.lastRun = lastRun
+
+	return true
 }
 
 // cancel stops all ongoing backups for this routine.
@@ -135,52 +141,28 @@ func (t *routineTracker) cancel() {
 	}
 }
 
-// setScanCancel stores the cancel function for the current history scan.
-// It cancels any previously running scan.
-func (t *routineTracker) setScanCancel(cancel context.CancelFunc) {
+// startScan cancels the running history scan, if any, and starts a new one that runs under
+// the returned context. getState blocks until the returned done is called.
+func (t *routineTracker) startScan(ctx context.Context) (context.Context, func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if t.scanCancel != nil {
-		t.scanCancel()
-	}
+	t.scanCancel()
+	scanCtx, cancel := context.WithCancel(ctx)
 	t.scanCancel = cancel
-}
 
-// cancelScan actively cancels a running history scan.
-func (t *routineTracker) cancelScan() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	if t.scanCancel != nil {
-		t.scanCancel()
-		t.scanCancel = nil
-	}
-}
-
-// beginScan prepares the tracker for a new storage scan.
-// It unblocks any getState callers waiting on a previous (now-canceled) scan
-// and installs a fresh open channel for the new scan.
-// Returns the channel that the caller must pass to endScan when done.
-func (t *routineTracker) beginScan() chan struct{} {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
+	// Closing the old channel releases getState callers waiting on the canceled scan.
 	closeChan(t.scanDone)
-
 	ch := make(chan struct{})
 	t.scanDone = ch
 
-	return ch
-}
+	return scanCtx, func() {
+		cancel()
 
-// endScan signals that a specific scan has completed.
-// Safe to call if the channel was already closed (e.g. by a subsequent beginScan).
-func (t *routineTracker) endScan(ch chan struct{}) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	closeChan(ch)
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		closeChan(ch)
+	}
 }
 
 func closeChan(ch chan struct{}) {

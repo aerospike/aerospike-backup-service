@@ -15,6 +15,8 @@ type Config struct {
 	ServiceConfig ServiceConfig
 }
 
+// BackupConfig and the models it holds are never changed once built: a configuration change
+// builds a new one, so a running backup keeps the routine it started with.
 type BackupConfig struct {
 	AerospikeClusters   map[string]*AerospikeCluster
 	Storage             map[string]Storage // Storage is an interface

@@ -9,7 +9,6 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 )
 
 // RestoreFullHandler
@@ -101,11 +100,7 @@ func (s *Service) RestoreStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	status, err := s.restoreManager.JobStatus(jobID)
 	if err != nil {
-		if _, ok := errors.AsType[*service.JobNotFoundError](err); ok {
-			httpError(w, model.NotFound("job", jobID))
-		} else {
-			httpError(w, err)
-		}
+		httpError(w, err)
 		return
 	}
 
@@ -213,11 +208,7 @@ func (s *Service) CancelRestoreHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = s.restoreManager.CancelRestore(jobID)
 	if err != nil {
-		if _, ok := errors.AsType[*service.JobNotFoundError](err); ok {
-			httpError(w, model.NotFound("job", jobID))
-		} else {
-			httpError(w, fmt.Errorf("failed to cancel restore: %w", err))
-		}
+		httpError(w, err)
 		return
 	}
 

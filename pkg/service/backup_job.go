@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/reugn/go-quartz/quartz"
 )
@@ -17,7 +15,6 @@ type backupJob struct {
 	orchestrator BackupOrchestrator
 	routine      *model.BackupRoutine
 	backupType   model.BackupType
-	logger       *slog.Logger
 }
 
 var _ quartz.Job = (*backupJob)(nil)
@@ -41,12 +38,11 @@ func (j *backupJob) Description() string {
 	return fmt.Sprintf("%s %s backup job", j.routine.Name, j.backupType)
 }
 
-// newBackupJob builds a [quartz.Job] that invokes [BackupOrchestrator.Backup] with the given routine copy and type.
+// newBackupJob builds a [quartz.Job] that invokes [BackupOrchestrator.Backup] with the given routine and type.
 func newBackupJob(orchestrator BackupOrchestrator, routine *model.BackupRoutine, bt model.BackupType) quartz.Job {
 	return &backupJob{
 		orchestrator: orchestrator,
 		routine:      routine,
 		backupType:   bt,
-		logger:       slog.Default().With(attr.Routine(routine.Name), slog.Any("type", bt)),
 	}
 }

@@ -59,7 +59,7 @@ func NewBackupExecutor(clientManager aerospike.ClientManager, operations storage
 }
 
 // Run starts a scan backup of one namespace.
-// scanLimiter is an optional per-routine scan limiter that limits parallel scans
+// scanLimiter is the per-routine scan limiter that limits parallel scans
 // within a single routine run, providing fair resource allocation across routines.
 func (r *BackupExecutor) Run(
 	ctx context.Context,
@@ -70,7 +70,7 @@ func (r *BackupExecutor) Run(
 	scanLimiter syncutil.Limiter,
 	logger *slog.Logger,
 ) (BackupHandler, error) {
-	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, scanLimiter, logger)
+	client, err := r.clientManager.GetScanClient(ctx, routine.SourceCluster, scanLimiter, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)
 	}
@@ -89,24 +89,21 @@ func (r *BackupExecutor) Run(
 	}
 
 	return &closeOnWaitBackupHandler{
-		inner:         handler,
-		client:        client,
-		clientManager: r.clientManager,
+		inner:   handler,
+		release: sync.OnceFunc(func() { r.clientManager.Close(client) }),
 	}, nil
 }
 
 // closeOnWaitBackupHandler wraps a [BackupHandler] and closes the
 // Aerospike client after [BackupHandler.Wait] completes.
 type closeOnWaitBackupHandler struct {
-	inner         BackupHandler
-	client        aerospike.Client
-	clientManager aerospike.ClientManager
-	closeOnce     sync.Once
+	inner   BackupHandler
+	release func()
 }
 
 // Wait delegates to the inner handler, then closes the client exactly once.
 func (h *closeOnWaitBackupHandler) Wait(ctx context.Context) error {
-	defer h.closeOnce.Do(func() { h.clientManager.Close(h.client) })
+	defer h.release()
 	return h.inner.Wait(ctx)
 }
 

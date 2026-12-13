@@ -43,3 +43,6 @@ jobs:
         with:
           version: v2.12.2
           args: --timeout=5m
+          # A golangci-lint cache restored from another go.sum makes nolintlint report used
+          # //nolint:staticcheck directives as unused. Lint finishes before the integration test anyway.
+          skip-cache: true

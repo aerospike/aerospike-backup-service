@@ -1,5 +1,7 @@
 package model
 
+import "cmp"
+
 // BackupCommonConfig represents service-level backup settings.
 type BackupCommonConfig struct {
 	// TimestampFormat for human-readable dates in path.
@@ -12,9 +14,5 @@ type BackupCommonConfig struct {
 
 // GetBackupModeOrDefault returns the configured backup mode, or scan when none is set.
 func (c *BackupCommonConfig) GetBackupModeOrDefault() BackupMode {
-	if c.BackupMode == "" {
-		return BackupModeScan
-	}
-
-	return c.BackupMode
+	return cmp.Or(c.BackupMode, BackupModeScan)
 }

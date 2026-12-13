@@ -1,6 +1,7 @@
 package serverbackup
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -275,10 +276,7 @@ func withStatistics(ctx context.Context, source backupSource, backup *model.Back
 // backup or the end of the base scan of a fuzzy one, whichever is set, in Citrusleaf epoch ms.
 // A backup from a server build that records neither has no finish time.
 func finishedTime(metadata listermodels.Metadata) time.Time {
-	ms := metadata.CheckpointMs
-	if ms == 0 {
-		ms = metadata.BaseScanEndMs
-	}
+	ms := cmp.Or(metadata.CheckpointMs, metadata.BaseScanEndMs)
 
 	if ms == 0 {
 		return time.Time{}

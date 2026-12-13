@@ -11,6 +11,6 @@ SecretAgent represents the configuration of an Aerospike Secret Agent.
 | `key-file`             | Path to a client private key file for mutual TLS authentication.     |               |                 |
 | `name`                 | TLS ServerName (SNI) for verifying the peer certificate.             |               |                 |
 | `port`                 | Port the Secret Agent is running on.                                 |               |                 |
-| `timeout`              | Timeout in milliseconds.                                             | `1000`        |                 |
+| `timeout`              | Timeout in milliseconds; must be positive.                           | `1000`        |                 |
 
 📍 = Required field

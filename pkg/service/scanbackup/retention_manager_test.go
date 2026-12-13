@@ -7,7 +7,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -20,7 +19,7 @@ func TestRetentionManager_FullBackupsOnly(t *testing.T) {
 	catalog := NewMockBackupCatalog(ctrl)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		FullBackups: optional.Of(2),
+		FullBackups: new(2),
 	})
 
 	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
@@ -67,7 +66,7 @@ func TestRetentionManager_FullAndIncremental(t *testing.T) {
 	catalog := NewMockBackupCatalog(ctrl)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		FullBackups: optional.Of(1),
+		FullBackups: new(1),
 	})
 
 	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
@@ -113,8 +112,8 @@ func TestRetentionManager_IncrementalPolicy(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		FullBackups: optional.Of(2),
-		IncrBackups: optional.Of(1),
+		FullBackups: new(2),
+		IncrBackups: new(1),
 	})
 
 	catalog := NewMockBackupCatalog(ctrl)
@@ -174,7 +173,7 @@ func TestRetentionManager_NoneToDelete(t *testing.T) {
 	catalog := NewMockBackupCatalog(ctrl)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		FullBackups: optional.Of(5),
+		FullBackups: new(5),
 	})
 
 	retentionManager := NewBackupRetentionManager(catalog, &collections.LockMap{})
@@ -200,7 +199,7 @@ func TestRetentionManager_RetainZeroIncrementals(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		IncrBackups: optional.Of(0),
+		IncrBackups: new(0),
 	})
 
 	catalog := NewMockBackupCatalog(ctrl)
@@ -231,7 +230,7 @@ func TestRetentionManager_RetainZeroIncrementalsKeepsTheIncrementalRoot(t *testi
 	ctrl := gomock.NewController(t)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		IncrBackups: optional.Of(0),
+		IncrBackups: new(0),
 	})
 
 	catalog := NewMockBackupCatalog(ctrl)
@@ -253,7 +252,7 @@ func TestRetentionManager_ConcurrencyLock(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	routine := routineWithRetentionPolicy(&model.RetentionPolicy{
-		FullBackups: optional.Of(1),
+		FullBackups: new(1),
 	})
 
 	catalog := NewMockBackupCatalog(ctrl) // Expects no calls

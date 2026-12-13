@@ -63,7 +63,7 @@ func (e *restoreManagerEnv) expectBackups(backups ...model.BackupDetails) {
 
 // expectClient expects the destination cluster to be connected to once, and released.
 func (e *restoreManagerEnv) expectClient() {
-	e.clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(e.client, nil)
+	e.clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any(), gomock.Any()).Return(e.client, nil)
 	e.clientManager.EXPECT().Close(e.client)
 }
 
@@ -252,7 +252,7 @@ func TestRestoreManager_Restore_Fails(t *testing.T) {
 			key:  backup.Key,
 			expect: func(_ *testing.T, env *restoreManagerEnv) {
 				env.catalog.EXPECT().GetBackup(gomock.Any(), gomock.Any(), gomock.Any()).Return(backup, nil)
-				env.clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				env.clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any(), gomock.Any()).
 					Return(nil, failure)
 			},
 			wantErr: "refused",

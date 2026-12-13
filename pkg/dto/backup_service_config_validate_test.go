@@ -147,6 +147,15 @@ func TestServiceConfigValidateListeners(t *testing.T) {
 			},
 		},
 		{
+			name:   "IPv6 listen address",
+			config: &ServiceConfig{ServerHTTP: &ServerConfigHTTP{ListenerConfig: ListenerConfig{Address: "::"}}},
+		},
+		{
+			name:    "bracketed listen address",
+			config:  &ServiceConfig{ServerHTTP: &ServerConfigHTTP{ListenerConfig: ListenerConfig{Address: "[::]"}}},
+			wantErr: "address must be given without brackets",
+		},
+		{
 			name: "HTTP disabled and HTTPS absent",
 			config: &ServiceConfig{
 				ServerHTTP: &ServerConfigHTTP{ListenerConfig: ListenerConfig{Disabled: true}},
