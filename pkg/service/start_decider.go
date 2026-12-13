@@ -55,51 +55,62 @@ func NewStartDecider() StartDecider {
 	return &startDecider{}
 }
 
-// CanStart dispatches admission checks by backup type.
+// CanStart applies the admission of the backup type. A type other than full is admitted as
+// incremental.
 func (g *startDecider) CanStart(
 	backupType model.BackupType,
 	policy *model.BackupPolicy,
 	facts StartFacts,
 ) error {
 	if backupType == model.BackupTypeFull {
-		return g.canStartFull(policy, facts)
+		return fullAdmission.verdict(policy, facts)
 	}
 
-	return g.canStartIncremental(policy, facts)
+	return incrementalAdmission.verdict(policy, facts)
 }
 
-func (g *startDecider) canStartFull(
-	policy *model.BackupPolicy,
-	facts StartFacts,
-) error {
-	if facts.FullRunningNow && !allowConcurrentFull(policy) {
-		return errFullAlreadyRunning
+// fullAdmission refuses a full backup while another one runs.
+var fullAdmission = admission{
+	{holds: func(policy *model.BackupPolicy, facts StartFacts) bool {
+		return facts.FullRunningNow && !allowConcurrentFull(policy)
+	}, err: errFullAlreadyRunning},
+}
+
+// incrementalAdmission refuses an incremental backup without a full one to build on, and,
+// unless the policy allows concurrent incrementals, while any backup runs or a full one is due.
+var incrementalAdmission = admission{
+	{holds: func(_ *model.BackupPolicy, facts StartFacts) bool { return !facts.HasCompletedFull },
+		err: errIncrementalNoFullBackup},
+	{holds: exclusive(func(f StartFacts) bool { return f.IncrementalRunningNow }), err: errIncrementalAlreadyRunning},
+	{holds: exclusive(func(f StartFacts) bool { return f.FullRunningNow }), err: errIncrementalFullRunning},
+	{holds: exclusive(func(f StartFacts) bool { return f.FullScheduledNow }), err: errIncrementalFullScheduledNow},
+}
+
+// denial refuses a start with err when holds reports true.
+type denial struct {
+	holds func(policy *model.BackupPolicy, facts StartFacts) bool
+	err   error
+}
+
+// admission is the ordered list of denials of a backup type: the first that holds wins.
+type admission []denial
+
+// verdict returns the error of the first denial that holds, or nil when the start is allowed.
+func (a admission) verdict(policy *model.BackupPolicy, facts StartFacts) error {
+	for _, d := range a {
+		if d.holds(policy, facts) {
+			return d.err
+		}
 	}
 
 	return nil
 }
 
-func (g *startDecider) canStartIncremental(
-	policy *model.BackupPolicy, // pass policy
-	facts StartFacts,
-) error {
-	if !facts.HasCompletedFull {
-		return errIncrementalNoFullBackup
+// exclusive holds when the fact holds and the policy does not allow concurrent incrementals.
+func exclusive(fact func(StartFacts) bool) func(*model.BackupPolicy, StartFacts) bool {
+	return func(policy *model.BackupPolicy, facts StartFacts) bool {
+		return fact(facts) && !policy.AllowConcurrentIncremental()
 	}
-
-	if facts.IncrementalRunningNow && !policy.AllowConcurrentIncremental() {
-		return errIncrementalAlreadyRunning
-	}
-
-	if facts.FullRunningNow && !policy.AllowConcurrentIncremental() {
-		return errIncrementalFullRunning
-	}
-
-	if facts.FullScheduledNow && !policy.AllowConcurrentIncremental() {
-		return errIncrementalFullScheduledNow
-	}
-
-	return nil
 }
 
 func allowConcurrentFull(_ *model.BackupPolicy) bool {

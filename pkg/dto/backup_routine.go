@@ -300,7 +300,7 @@ func (r *BackupRoutine) ToModel(
 		IntervalCron:     r.IntervalCron,
 		IncrIntervalCron: r.IncrIntervalCron,
 		Timezone:         r.ScheduleTimezone.ToRoutineLocation(serviceTimezone),
-		Namespaces:       namespaceStrings(*r.Namespaces),
+		Scope:            model.NewNamespaceScope(namespaceStrings(*r.Namespaces)),
 		SetList:          r.SetList,
 		BinList:          r.BinList,
 		RackList:         r.RackList,
@@ -401,7 +401,7 @@ func (r *BackupRoutine) fromModel(m *model.BackupRoutine, config *model.BackupCo
 	r.IntervalCron = m.IntervalCron
 	r.IncrIntervalCron = m.IncrIntervalCron
 	r.ScheduleTimezone = ScheduleTimezone(m.Timezone.Configured)
-	r.Namespaces = new(newNamespaceNames(m.Namespaces))
+	r.Namespaces = new(newNamespaceNames(m.Scope.Names()))
 	r.SetList = m.SetList
 	r.BinList = m.BinList
 	r.RackList = m.RackList

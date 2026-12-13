@@ -27,7 +27,7 @@ func testRoutine() *model.BackupRoutine {
 		},
 		IntervalCron: "@daily",
 		Timezone:     model.NewServiceLocation("", nil),
-		Namespaces:   []string{"ns1", "ns2"},
+		Scope:        model.Namespaces{"ns1", "ns2"},
 	}
 }
 

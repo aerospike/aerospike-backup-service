@@ -74,21 +74,19 @@ func TestBackupRoutine_NextRun_InvalidCron(t *testing.T) {
 	}
 }
 
-func TestBackupRoutine_BacksUpWholeCluster(t *testing.T) {
+func TestNewNamespaceScope(t *testing.T) {
 	tests := map[string]struct {
 		namespaces []string
-		want       bool
+		want       NamespaceScope
 	}{
-		"no namespaces configured backs up the whole cluster": {namespaces: nil, want: true},
-		"explicit empty list backs up the whole cluster":      {namespaces: []string{}, want: true},
-		"configured namespaces back up only those":            {namespaces: []string{"ns1"}, want: false},
+		"configured namespaces back up only those":            {namespaces: []string{"ns1"}, want: Namespaces{"ns1"}},
+		"no namespaces configured backs up the whole cluster": {namespaces: nil, want: WholeCluster{}},
+		"explicit empty list backs up the whole cluster":      {namespaces: []string{}, want: WholeCluster{}},
 	}
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			routine := &BackupRoutine{Namespaces: tt.namespaces}
-
-			require.Equal(t, tt.want, routine.BacksUpWholeCluster())
+			require.Equal(t, tt.want, NewNamespaceScope(tt.namespaces))
 		})
 	}
 }

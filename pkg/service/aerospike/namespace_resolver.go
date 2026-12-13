@@ -33,10 +33,17 @@ func (r *clusterNamespaceResolver) ResolveNamespaces(
 	routine *model.BackupRoutine,
 	logger *slog.Logger,
 ) ([]string, error) {
-	if !routine.BacksUpWholeCluster() {
-		return routine.Namespaces, nil
-	}
+	return routine.Scope.Resolve(ctx, func(ctx context.Context) ([]string, error) {
+		return r.clusterNamespaces(ctx, routine, logger)
+	})
+}
 
+// clusterNamespaces lists the namespaces of the routine's source cluster.
+func (r *clusterNamespaceResolver) clusterNamespaces(
+	ctx context.Context,
+	routine *model.BackupRoutine,
+	logger *slog.Logger,
+) ([]string, error) {
 	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)

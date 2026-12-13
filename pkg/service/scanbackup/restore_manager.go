@@ -54,17 +54,12 @@ func NewRestoreManager(
 
 // Restore starts, in the background, the restore of the backup at the request's path.
 func (m *restoreManager) Restore(request *model.RestoreRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob()
-
-	logger := slog.With(slog.Any("jobId", jobID))
-	logger.Info("New restore job", slog.Any("path", request.BackupDataPath))
-	go func() {
-		// FinishJob releases the job context, which stops any sub-operation still running.
-		err := m.restoreBackup(ctx, request, jobID, logger)
-		m.FinishJob(jobID, err, logger)
-	}()
-
-	return jobID
+	return m.StartJob(
+		func(logger *slog.Logger) { logger.Info("New restore job", slog.Any("path", request.BackupDataPath)) },
+		func(ctx context.Context, jobID model.RestoreJobID, logger *slog.Logger) error {
+			return m.restoreBackup(ctx, request, jobID, logger)
+		},
+	)
 }
 
 func (m *restoreManager) restoreBackup(

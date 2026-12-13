@@ -48,7 +48,7 @@ func TestRetentionManager_ApplyRetention(t *testing.T) {
 	t.Parallel()
 	catalog := NewMockCatalog(gomock.NewController(t))
 	routine := retentionRoutine(&model.RetentionPolicy{FullBackups: new(1)})
-	routine.Namespaces = []string{"bar"}
+	routine.Scope = model.Namespaces{"bar"}
 	routineStorage := &collections.LockMap{}
 	lock := routineStorage.Get("routine")
 	held := func() {

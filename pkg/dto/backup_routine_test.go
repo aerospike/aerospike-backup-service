@@ -91,7 +91,7 @@ func TestBackupRoutine_ToModel(t *testing.T) {
 	assert.Equal(t, config.SecretAgents["agent1"], m.SecretAgent)
 	assert.Equal(t, "cron", m.IntervalCron)
 	assert.Equal(t, "inc_cron", m.IncrIntervalCron)
-	assert.Equal(t, []string{"ns1"}, m.Namespaces)
+	assert.Equal(t, model.Namespaces{"ns1"}, m.Scope)
 	assert.Equal(t, []string{"set1"}, m.SetList)
 	assert.Equal(t, []string{"bin1"}, m.BinList)
 	assert.Equal(t, []int{1}, m.RackList)

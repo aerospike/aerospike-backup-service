@@ -191,6 +191,24 @@ func (h *RestoreJobsHolder) NewJob() (model.RestoreJobID, context.Context) {
 	return id, ctx
 }
 
+// StartJob registers a job and runs it in the background: announce logs its start, run does the
+// work. The job's context is released when run returns, which stops any sub-operation still
+// running.
+func (h *RestoreJobsHolder) StartJob(
+	announce func(logger *slog.Logger),
+	run func(ctx context.Context, jobID model.RestoreJobID, logger *slog.Logger) error,
+) model.RestoreJobID {
+	jobID, ctx := h.NewJob()
+
+	logger := slog.With(slog.Any("jobId", jobID))
+	announce(logger)
+	go func() {
+		h.FinishJob(jobID, run(ctx, jobID, logger), logger)
+	}()
+
+	return jobID
+}
+
 // AddHandler adds the handler of a restore the job has started, so that the job's status includes it.
 func (h *RestoreJobsHolder) AddHandler(id model.RestoreJobID, handler RestoreHandler) {
 	if job, ok := h.Load(id); ok {

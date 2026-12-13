@@ -26,8 +26,8 @@ type BackupRoutine struct {
 	// Timezone is this routine's schedule timezone. Resolved is inherited from
 	// service.backup.schedule-timezone when Configured is empty.
 	Timezone Location
-	// The list of the namespaces to back up (optional, empty list implies backup up whole cluster).
-	Namespaces []string
+	// Scope is the namespaces the routine backs up. Not nil.
+	Scope NamespaceScope
 	// The list of backup set names (optional, an empty list implies backing up all sets).
 	SetList []string
 	// The list of backup bin names (optional, an empty list implies backing up all bins).
@@ -61,13 +61,6 @@ func (r *BackupRoutine) IncrementalSchedule() Schedule {
 // HasIncrementalSchedule reports whether the routine runs incremental backups.
 func (r *BackupRoutine) HasIncrementalSchedule() bool {
 	return r.IncrIntervalCron != ""
-}
-
-// BacksUpWholeCluster reports whether the routine backs up every namespace of its source
-// cluster rather than a configured list. Such a routine discovers the namespaces from the
-// cluster when a backup runs, so its Namespaces field says nothing about what it touches.
-func (r *BackupRoutine) BacksUpWholeCluster() bool {
-	return len(r.Namespaces) == 0
 }
 
 // NextRun returns the next full backup time and, when the routine has an incremental

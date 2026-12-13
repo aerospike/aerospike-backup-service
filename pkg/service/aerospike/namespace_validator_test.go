@@ -62,8 +62,8 @@ func TestFindMissingByRoutine_MissingDetected_SingleFetchForSharedCluster(t *tes
 
 	// Same cluster shared by two routines; only one fetch should occur.
 	routines := map[string]*model.BackupRoutine{
-		"r1": {SourceCluster: cluster, Namespaces: []string{"foo", "bar"}},
-		"r2": {SourceCluster: cluster, Namespaces: []string{"foo", "baz"}},
+		"r1": {SourceCluster: cluster, Scope: model.Namespaces{"foo", "bar"}},
+		"r2": {SourceCluster: cluster, Scope: model.Namespaces{"foo", "baz"}},
 	}
 
 	env.expectSingleClusterFetch(cluster, []string{"foo"}, nil)
@@ -80,7 +80,7 @@ func TestFindMissingByRoutine_NoNamespaces_NoFetch(t *testing.T) {
 	env := newTestEnv(t)
 
 	routines := map[string]*model.BackupRoutine{
-		"empty": {SourceCluster: cluster, Namespaces: nil},
+		"empty": {SourceCluster: cluster, Scope: model.WholeCluster{}},
 	}
 
 	nv := &namespaceValidator{clientManager: env.mockClientManager}
@@ -93,7 +93,7 @@ func TestFindMissingByRoutine_FetchError_SkipsCluster(t *testing.T) {
 	env := newTestEnv(t)
 
 	routines := map[string]*model.BackupRoutine{
-		"r1": {SourceCluster: cluster, Namespaces: []string{"ns1"}},
+		"r1": {SourceCluster: cluster, Scope: model.Namespaces{"ns1"}},
 	}
 
 	env.mockClientManager.EXPECT().
@@ -111,7 +111,7 @@ func TestFindMissingByRoutine_InfoError_SkipsCluster(t *testing.T) {
 	env := newTestEnv(t)
 
 	routines := map[string]*model.BackupRoutine{
-		"r1": {SourceCluster: cluster, Namespaces: []string{"ns1"}},
+		"r1": {SourceCluster: cluster, Scope: model.Namespaces{"ns1"}},
 	}
 
 	env.expectSingleClusterFetch(cluster, nil, errors.New("info failed"))
@@ -130,8 +130,8 @@ func TestFindMissingByRoutine_TwoClusters_OK(t *testing.T) {
 	b := &model.AerospikeCluster{ClusterLabel: "B"}
 
 	routines := map[string]*model.BackupRoutine{
-		"r1": {SourceCluster: a, Namespaces: []string{"ns1"}},
-		"r2": {SourceCluster: b, Namespaces: []string{"ns2"}},
+		"r1": {SourceCluster: a, Scope: model.Namespaces{"ns1"}},
+		"r2": {SourceCluster: b, Scope: model.Namespaces{"ns2"}},
 	}
 
 	expectPerCluster(t, ctrl, mgr, a, []string{"ns1"}, nil)
@@ -151,8 +151,8 @@ func TestFindMissingByRoutine_TwoClusters_Fail(t *testing.T) {
 	b := &model.AerospikeCluster{ClusterLabel: "B"}
 
 	routines := map[string]*model.BackupRoutine{
-		"r1": {SourceCluster: a, Namespaces: []string{"ns2"}},
-		"r2": {SourceCluster: b, Namespaces: []string{"ns1"}},
+		"r1": {SourceCluster: a, Scope: model.Namespaces{"ns2"}},
+		"r2": {SourceCluster: b, Scope: model.Namespaces{"ns1"}},
 	}
 
 	expectPerCluster(t, ctrl, mgr, a, []string{"ns1"}, nil)

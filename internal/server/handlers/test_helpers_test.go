@@ -49,10 +49,15 @@ func addValidBackupRoutine(svc *Service, routineName string, disabled bool) vali
 		SourceCluster: entities.cluster,
 		Storage:       entities.storage,
 		IntervalCron:  "@yearly",
-		Namespaces:    []string{},
+		Scope:         model.WholeCluster{},
 		Disabled:      disabled,
 	}
 	_ = svc.config.AddRoutine(routine)
 
 	return entities
+}
+
+// namedRoutine returns a routine with only a name, backing up the whole cluster.
+func namedRoutine(name string) *model.BackupRoutine {
+	return &model.BackupRoutine{Name: name, Scope: model.WholeCluster{}}
 }

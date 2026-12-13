@@ -2,6 +2,7 @@ package scanbackup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -59,7 +60,8 @@ func NewRestoreValidator(
 	}
 }
 
-// ValidatePath validates path-restore preconditions.
+// ValidatePath validates path-restore preconditions. A path without backup metadata has
+// nothing to validate and is restored as is.
 func (r *restoreValidator) ValidatePath(
 	ctx context.Context,
 	request *model.RestoreRequest,
@@ -70,26 +72,11 @@ func (r *restoreValidator) ValidatePath(
 		return nil // no backup metadata found; nothing to validate, will try to restore as-is.
 	}
 
-	if allBackupsEmpty(backups) {
-		return fmt.Errorf("%w: backup metadata indicates there is no data to restore (file count is zero)",
-			service.ErrRestorePrerequisitesFailed)
-	}
-
-	if err := validateBackupsCreatedAtTheSameTime(backups); err != nil {
-		return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
-	}
-
-	if err := validateBackupsEncryption(backups, request.Policy.EncryptionPolicy); err != nil {
-		return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
-	}
-
-	sourceNamespaces := sourceNamespacesFromBackups(backups)
-	if err := r.validateNamespaceScope(ctx, request.DestinationCluster, request.Policy.Namespace,
-		sourceNamespaces, infoGetter); err != nil {
-		return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
-	}
-
-	return nil
+	return slices.Concat(
+		checks{hasData{backups}, sameSnapshot{backups}, decryptable{backups, request.Policy.EncryptionPolicy}},
+		r.namespaceChecks(request.DestinationCluster, request.Policy.Namespace,
+			sourceNamespacesFromBackups(backups), infoGetter),
+	).firstFailure(ctx)
 }
 
 // ValidateTimestamp validates point-in-time restore preconditions.
@@ -99,58 +86,114 @@ func (r *restoreValidator) ValidateTimestamp(
 	infoGetter backup.InfoGetter,
 	backups []model.BackupDetails,
 ) error {
-	if err := validateBackupsEncryption(backups, request.Policy.EncryptionPolicy); err != nil {
-		return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
-	}
+	return slices.Concat(
+		checks{decryptable{backups, request.Policy.EncryptionPolicy}},
+		r.namespaceChecks(request.DestinationCluster, request.Policy.Namespace,
+			sourceNamespacesFromBackups(backups), infoGetter),
+	).firstFailure(ctx)
+}
 
-	if err := r.validateNamespaceScope(ctx, request.DestinationCluster, request.Policy.Namespace,
-		namespacesOf(backups), infoGetter); err != nil {
-		return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
+// namespaceChecks returns the checks of a restore's namespace scope: a configured remap must
+// apply to exactly its source namespace, the destination namespaces must exist on the
+// destination cluster, and none may conflict with a running backup. The cluster is asked for
+// its namespaces only after the remap check passes.
+func (r *restoreValidator) namespaceChecks(
+	cluster model.AerospikeCluster,
+	remapping *model.RestoreNamespace,
+	sourceNamespaces []string,
+	infoGetter backup.InfoGetter,
+) checks {
+	destinations := destinationNamespacesForRestore(remapping, sourceNamespaces)
+
+	return checks{
+		remapScope{remapping, sourceNamespaces},
+		namespacesExist{infoGetter, destinations},
+		noBackupConflict{cluster, destinations, r.runningRoutines},
+	}
+}
+
+// restoreCheck is one precondition of a restore.
+type restoreCheck interface {
+	check(ctx context.Context) error
+}
+
+// checks run in order until one fails.
+type checks []restoreCheck
+
+// firstFailure returns the error of the first failing check, marked as a failed prerequisite.
+func (c checks) firstFailure(ctx context.Context) error {
+	for _, chk := range c {
+		if err := chk.check(ctx); err != nil {
+			return fmt.Errorf("%w: %w", service.ErrRestorePrerequisitesFailed, err)
+		}
 	}
 
 	return nil
 }
 
-// namespacesOf returns the distinct namespaces the backups were taken from.
-func namespacesOf(backups []model.BackupDetails) []string {
-	namespaces := make([]string, 0, len(backups))
-	for _, b := range backups {
-		namespaces = append(namespaces, b.Namespace)
+// hasData requires at least one of the backups to hold files.
+type hasData struct{ backups []model.BackupDetails }
+
+func (h hasData) check(context.Context) error {
+	if allBackupsEmpty(h.backups) {
+		return errors.New("backup metadata indicates there is no data to restore (file count is zero)")
 	}
 
-	return coll.Unique(namespaces)
+	return nil
 }
 
-// validateNamespaceScope validates a restore's namespace scope: a configured remap must apply
-// to exactly its source namespace, the resulting destination namespaces must exist on the
-// destination cluster, and none may conflict with a currently running backup.
-//
-// It gathers the facts these checks need up front — the destination cluster's real namespace
-// list, and the scope of every backup currently running — and applies pure rules over them.
-// Gathering facts is the only step here that touches the destination cluster or the routine
-// registry; every other function called from here is a pure decision over the facts it's given.
-func (r *restoreValidator) validateNamespaceScope(
-	ctx context.Context,
-	cluster model.AerospikeCluster,
-	remapping *model.RestoreNamespace,
-	sourceNamespaces []string,
-	infoGetter backup.InfoGetter,
-) error {
-	if err := validateNamespaceRemapScope(remapping, sourceNamespaces); err != nil {
-		return err
-	}
+// sameSnapshot requires the backups to be taken at the same time.
+type sameSnapshot struct{ backups []model.BackupDetails }
 
-	destinationNamespaces := destinationNamespacesForRestore(remapping, sourceNamespaces)
+func (s sameSnapshot) check(context.Context) error {
+	return validateBackupsCreatedAtTheSameTime(s.backups)
+}
 
-	clusterNamespaces, err := fetchClusterNamespaces(ctx, infoGetter)
+// decryptable requires the policy to decrypt every backup.
+type decryptable struct {
+	backups []model.BackupDetails
+	policy  *model.EncryptionPolicy
+}
+
+func (d decryptable) check(context.Context) error {
+	return validateBackupsEncryption(d.backups, d.policy)
+}
+
+// remapScope requires a configured remap to cover exactly the restored namespace.
+type remapScope struct {
+	remapping        *model.RestoreNamespace
+	sourceNamespaces []string
+}
+
+func (s remapScope) check(context.Context) error {
+	return validateNamespaceRemapScope(s.remapping, s.sourceNamespaces)
+}
+
+// namespacesExist requires the destination cluster to have every destination namespace.
+type namespacesExist struct {
+	infoGetter   backup.InfoGetter
+	destinations []string
+}
+
+func (n namespacesExist) check(ctx context.Context) error {
+	clusterNamespaces, err := n.infoGetter.GetNamespacesList(ctx)
 	if err != nil {
-		return err
-	}
-	if err := validateNamespacesExist(destinationNamespaces, clusterNamespaces); err != nil {
-		return err
+		return fmt.Errorf("failed to get namespaces from destination cluster: %w", err)
 	}
 
-	return validateNoRunningBackupConflict(cluster, destinationNamespaces, r.runningRoutines())
+	return validateNamespacesExist(n.destinations, clusterNamespaces)
+}
+
+// noBackupConflict requires no running backup to read what the restore writes. It asks for
+// the running routines only when it runs, the last of the checks.
+type noBackupConflict struct {
+	cluster      model.AerospikeCluster
+	destinations []string
+	running      func() []*model.BackupRoutine
+}
+
+func (n noBackupConflict) check(context.Context) error {
+	return validateNoRunningBackupConflict(n.cluster, n.destinations, n.running())
 }
 
 // runningRoutines fetches every backup routine that currently has a backup in flight, so a
@@ -181,13 +224,8 @@ func validateNoRunningBackupConflict(
 			continue
 		}
 
-		// A routine backing up the whole cluster conflicts with any restore into that cluster.
-		if routine.BacksUpWholeCluster() {
-			return errRestoreConflictsWithBackup(routine.Name, cluster, "all namespaces")
-		}
-
-		if ns, ok := coll.FirstMatch(destinationNamespaces, routine.Namespaces); ok {
-			return errRestoreConflictsWithBackup(routine.Name, cluster, fmt.Sprintf("namespace %q", ns))
+		if scope, ok := routine.Scope.Overlap(destinationNamespaces); ok {
+			return errRestoreConflictsWithBackup(routine.Name, cluster, scope)
 		}
 	}
 
@@ -199,17 +237,6 @@ func validateNoRunningBackupConflict(
 func errRestoreConflictsWithBackup(routineName string, cluster model.AerospikeCluster, scope string) error {
 	return fmt.Errorf("restore not allowed during backups on routine %s (cluster %s, %s). "+
 		"Please cancel existing backups jobs to perform restore", routineName, cluster.Label(), scope)
-}
-
-// fetchClusterNamespaces queries and returns the namespaces that currently exist on the
-// destination cluster. It wraps the InfoGetter call with context-specific error messaging.
-func fetchClusterNamespaces(ctx context.Context, infoGetter backup.InfoGetter) ([]string, error) {
-	namespaces, err := infoGetter.GetNamespacesList(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get namespaces from destination cluster: %w", err)
-	}
-
-	return namespaces, nil
 }
 
 // validateNamespacesExist reports an error naming the first destination namespace that does not

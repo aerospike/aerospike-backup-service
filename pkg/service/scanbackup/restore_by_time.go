@@ -17,19 +17,16 @@ import (
 // request's time. The namespaces are restored concurrently, the backups of one namespace one
 // after another.
 func (m *restoreManager) RestoreByTime(request *model.RestoreTimestampRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob()
-
-	logger := slog.With(slog.Any("jobId", jobID))
-	logger.Info("New restore by time job",
-		slog.String("routine", request.RoutineName),
-		slog.Any("timestamp", request.Time))
-
-	go func() {
-		err := m.restoreToTime(ctx, request, jobID, logger)
-		m.FinishJob(jobID, err, logger)
-	}()
-
-	return jobID
+	return m.StartJob(
+		func(logger *slog.Logger) {
+			logger.Info("New restore by time job",
+				slog.String("routine", request.RoutineName),
+				slog.Any("timestamp", request.Time))
+		},
+		func(ctx context.Context, jobID model.RestoreJobID, logger *slog.Logger) error {
+			return m.restoreToTime(ctx, request, jobID, logger)
+		},
+	)
 }
 
 func (m *restoreManager) restoreToTime(

@@ -40,7 +40,7 @@ func TestRestoreValidator_BlocksRestoreDuringBackup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			routines := map[string]*model.BackupRoutine{
-				"routine-1": {Name: "routine-1", SourceCluster: cluster, Namespaces: []string{"ns1"}},
+				"routine-1": {Name: "routine-1", SourceCluster: cluster, Scope: model.Namespaces{"ns1"}},
 			}
 			config := NewmockRoutineProvider(ctrl)
 			config.EXPECT().Routines().Return(routines)
@@ -240,26 +240,26 @@ func TestValidateNoRunningBackupConflict(t *testing.T) {
 		"running backup on a different cluster does not conflict": {
 			destinationNamespaces: []string{"ns1"},
 			running: []*model.BackupRoutine{
-				{Name: "routine-1", SourceCluster: &otherCluster, Namespaces: []string{"ns1"}},
+				{Name: "routine-1", SourceCluster: &otherCluster, Scope: model.Namespaces{"ns1"}},
 			},
 		},
 		"running backup on the same cluster with disjoint namespaces does not conflict": {
 			destinationNamespaces: []string{"ns1"},
 			running: []*model.BackupRoutine{
-				{Name: "routine-1", SourceCluster: &cluster, Namespaces: []string{"ns2"}},
+				{Name: "routine-1", SourceCluster: &cluster, Scope: model.Namespaces{"ns2"}},
 			},
 		},
 		"running backup on the same cluster and namespace conflicts": {
 			destinationNamespaces: []string{"ns1"},
 			running: []*model.BackupRoutine{
-				{Name: "routine-1", SourceCluster: &cluster, Namespaces: []string{"ns1"}},
+				{Name: "routine-1", SourceCluster: &cluster, Scope: model.Namespaces{"ns1"}},
 			},
 			wantErr: `restore not allowed during backups on routine routine-1 (cluster cluster-a, namespace "ns1")`,
 		},
 		"running backup of the whole cluster conflicts with any restore into it": {
 			destinationNamespaces: []string{"ns1"},
 			running: []*model.BackupRoutine{
-				{Name: "routine-1", SourceCluster: &cluster},
+				{Name: "routine-1", SourceCluster: &cluster, Scope: model.WholeCluster{}},
 			},
 			wantErr: `restore not allowed during backups on routine routine-1 (cluster cluster-a, all namespaces)`,
 		},

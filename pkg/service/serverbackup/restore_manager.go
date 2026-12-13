@@ -50,16 +50,12 @@ func NewRestoreManager(
 
 // Restore starts, in the background, the restore of the one backup the request names by its key.
 func (m *restoreManager) Restore(request *model.RestoreRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob()
-
-	logger := slog.With(slog.Any("jobId", jobID))
-	logger.Info("New restore job", slog.Any("path", request.BackupDataPath))
-
-	go func() {
-		m.FinishJob(jobID, m.restoreBackup(ctx, request, jobID, logger), logger)
-	}()
-
-	return jobID
+	return m.StartJob(
+		func(logger *slog.Logger) { logger.Info("New restore job", slog.Any("path", request.BackupDataPath)) },
+		func(ctx context.Context, jobID model.RestoreJobID, logger *slog.Logger) error {
+			return m.restoreBackup(ctx, request, jobID, logger)
+		},
+	)
 }
 
 func (m *restoreManager) restoreBackup(
@@ -98,18 +94,16 @@ func (m *restoreManager) restoreBackup(
 
 // RestoreByTime starts, in the background, the restore of the routine's namespaces to the request's time.
 func (m *restoreManager) RestoreByTime(request *model.RestoreTimestampRequest) model.RestoreJobID {
-	jobID, ctx := m.NewJob()
-
-	logger := slog.With(slog.Any("jobId", jobID))
-	logger.Info("New restore by time job",
-		slog.String("routine", request.RoutineName),
-		slog.Any("timestamp", request.Time))
-
-	go func() {
-		m.FinishJob(jobID, m.restoreToTime(ctx, request, jobID, logger), logger)
-	}()
-
-	return jobID
+	return m.StartJob(
+		func(logger *slog.Logger) {
+			logger.Info("New restore by time job",
+				slog.String("routine", request.RoutineName),
+				slog.Any("timestamp", request.Time))
+		},
+		func(ctx context.Context, jobID model.RestoreJobID, logger *slog.Logger) error {
+			return m.restoreToTime(ctx, request, jobID, logger)
+		},
+	)
 }
 
 func (m *restoreManager) restoreToTime(

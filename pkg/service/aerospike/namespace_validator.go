@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 )
 
 // NamespaceValidator checks whether routines reference namespaces
@@ -51,42 +51,45 @@ func (nv *namespaceValidator) findMissingNamespaces(
 	ctx context.Context,
 	routines map[string]*model.BackupRoutine,
 ) NamespacesByRoutine {
-	clusters := nv.collectClusters(routines)
-	namespacesByCluster := nv.fetchNamespacesByCluster(ctx, clusters)
-	return nv.diffRoutineNamespaces(routines, namespacesByCluster)
-}
-
-// collectClusters gathers unique clusters referenced by routines that actually need validation.
-func (nv *namespaceValidator) collectClusters(
-	routines map[string]*model.BackupRoutine,
-) map[*model.AerospikeCluster]struct{} {
-	clusters := make(map[*model.AerospikeCluster]struct{})
+	listers := make(map[*model.AerospikeCluster]func(context.Context) ([]string, error), len(routines))
 	for _, r := range routines {
-		if r.BacksUpWholeCluster() {
-			continue // no configured list to check against the cluster's namespaces
-		}
-		clusters[r.SourceCluster] = struct{}{}
+		listers[r.SourceCluster] = nv.onceLister(r.SourceCluster)
 	}
 
-	return clusters
+	result := make(NamespacesByRoutine)
+	for name, r := range routines {
+		missing, err := r.Scope.Missing(ctx, listers[r.SourceCluster])
+		if err != nil {
+			continue // no data for this cluster; the lister logged it
+		}
+		if len(missing) > 0 {
+			result[name] = missing
+		}
+	}
+
+	return result
 }
 
-// fetchNamespacesByCluster fetches namespaces for each cluster.
-func (nv *namespaceValidator) fetchNamespacesByCluster(
-	ctx context.Context,
-	clusters map[*model.AerospikeCluster]struct{},
-) map[*model.AerospikeCluster][]string {
-	namespacesByCluster := make(map[*model.AerospikeCluster][]string, len(clusters))
-	for cluster := range clusters {
-		namespaces, err := nv.fetchClusterNamespaces(ctx, cluster)
-		if err != nil {
-			slog.Error("Failed to fetch namespaces for cluster", attr.Error(err))
-			continue
-		}
-		namespacesByCluster[cluster] = namespaces
-	}
+// onceLister returns a lister of the cluster's namespaces that asks the cluster once, however
+// many routines call it, and logs a failure once. Routines that back up the whole cluster
+// never call it, so their clusters are not asked.
+func (nv *namespaceValidator) onceLister(cluster *model.AerospikeCluster) func(context.Context) ([]string, error) {
+	var (
+		once       sync.Once
+		namespaces []string
+		err        error
+	)
 
-	return namespacesByCluster
+	return func(ctx context.Context) ([]string, error) {
+		once.Do(func() {
+			namespaces, err = nv.fetchClusterNamespaces(ctx, cluster)
+			if err != nil {
+				slog.Error("Failed to fetch namespaces for cluster", attr.Error(err))
+			}
+		})
+
+		return namespaces, err
+	}
 }
 
 // fetchClusterNamespaces gets the namespace list from the given cluster.
@@ -106,28 +109,4 @@ func (nv *namespaceValidator) fetchClusterNamespaces(
 	}
 
 	return namespaces, nil
-}
-
-// diffRoutineNamespaces returns a map of routines to missing namespaces.
-func (nv *namespaceValidator) diffRoutineNamespaces(
-	routines map[string]*model.BackupRoutine,
-	namespacesByCluster map[*model.AerospikeCluster][]string,
-) NamespacesByRoutine {
-	result := make(NamespacesByRoutine)
-	for name, r := range routines {
-		if r.BacksUpWholeCluster() {
-			continue
-		}
-		clusterNamespaces, ok := namespacesByCluster[r.SourceCluster]
-		if !ok {
-			continue // no data for this cluster; warning already logged
-		}
-
-		missing := collections.MissingElements(r.Namespaces, clusterNamespaces)
-		if len(missing) > 0 {
-			result[name] = missing
-		}
-	}
-
-	return result
 }

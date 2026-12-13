@@ -132,7 +132,7 @@ func TestNewRoutineFromModel(t *testing.T) {
 		SourceCluster: cluster,
 		Storage:       storage,
 		IntervalCron:  "@hourly",
-		Namespaces:    []string{"ns1"},
+		Scope:         model.Namespaces{"ns1"},
 		Disabled:      true,
 	}
 
@@ -166,7 +166,7 @@ func TestNewRoutineFromModel_ScheduleTimezone(t *testing.T) {
 			SourceCluster: cluster,
 			Storage:       storage,
 			IntervalCron:  "@hourly",
-			Namespaces:    []string{"ns1"},
+			Scope:         model.Namespaces{"ns1"},
 			Timezone:      routineLocation(t, configured, config.ServiceConfig.Backup.Timezone),
 		}
 	}

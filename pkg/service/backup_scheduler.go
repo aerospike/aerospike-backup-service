@@ -64,73 +64,101 @@ func (s *BackupScheduler) DeleteJob(key *quartz.JobKey) error {
 // ScheduleRoutines registers cron triggers for the given routines (full and optional incremental).
 func (s *BackupScheduler) ScheduleRoutines(routines []*model.BackupRoutine) {
 	for _, routine := range routines {
-		if routine.Disabled {
-			slog.Debug("Skipping disabled routine", attr.Routine(routine.Name))
-			continue
-		}
-
-		if err := s.scheduleRoutineBackups(routine); err != nil {
+		if err := s.scheduleRoutine(routine); err != nil {
 			slog.Error("Failed to schedule routine", attr.Routine(routine.Name), attr.Error(err))
 		}
 	}
 }
 
-// scheduleRoutineBackups registers the full cron job and, when configured, the incremental cron job for one routine.
-func (s *BackupScheduler) scheduleRoutineBackups(routine *model.BackupRoutine) error {
-	if err := s.scheduleCronJob(routine, model.BackupTypeFull, routine.FullSchedule()); err != nil {
+// scheduleRoutine registers the full cron job and, when configured, the incremental cron job
+// of one routine. A disabled routine gets none.
+func (s *BackupScheduler) scheduleRoutine(routine *model.BackupRoutine) error {
+	if routine.Disabled {
+		slog.Debug("Skipping disabled routine", attr.Routine(routine.Name))
+		return nil
+	}
+
+	if err := s.schedule(routine, cronPlan{model.BackupTypeFull, routine.FullSchedule()}); err != nil {
 		return err
 	}
 
 	if !routine.HasIncrementalSchedule() {
-		// Incremental scheduling is optional and skipped when cron is not configured.
 		return nil
 	}
 
-	return s.scheduleCronJob(routine, model.BackupTypeIncremental, routine.IncrementalSchedule())
+	return s.schedule(routine, cronPlan{model.BackupTypeIncremental, routine.IncrementalSchedule()})
 }
 
-// scheduleCronJob schedules a backup of type bt for routine on the underlying Quartz scheduler.
-func (s *BackupScheduler) scheduleCronJob(
-	routine *model.BackupRoutine, bt model.BackupType, schedule model.Schedule,
-) error {
-	cronTrigger, err := quartz.NewCronTriggerWithLoc(schedule.Cron, schedule.Location)
+// TriggerAdHocFullBackup schedules a one-off full backup for routineName.
+func (s *BackupScheduler) TriggerAdHocFullBackup(routine *model.BackupRoutine, delay time.Duration) error {
+	return s.schedule(routine, adHocPlan{model.BackupTypeFull, delay})
+}
+
+// TriggerAdHocIncrementalBackup schedules a one-off incremental backup for routineName.
+func (s *BackupScheduler) TriggerAdHocIncrementalBackup(routine *model.BackupRoutine, delay time.Duration) error {
+	return s.schedule(routine, adHocPlan{model.BackupTypeIncremental, delay})
+}
+
+// schedule registers the backup job the plan describes for the routine.
+func (s *BackupScheduler) schedule(routine *model.BackupRoutine, plan jobPlan) error {
+	trigger, err := plan.trigger(routine.Name)
 	if err != nil {
-		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
+		return fmt.Errorf("failed to schedule %s backup: %w", plan.backupType(), err)
 	}
 
-	fireTime, err := cronTrigger.NextFireTime(time.Now().UnixNano())
-	if err != nil {
-		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
-	}
-	slog.Info("Schedule", attr.Routine(routine.Name), slog.Any("type", bt), slog.Any("nextRun", time.Unix(0, fireTime)))
-
-	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine, bt), jobKey(routine.Name, bt))
-	if err := s.scheduler.ScheduleJob(jobDetail, cronTrigger); err != nil {
-		return fmt.Errorf("failed to schedule %s backup: %w", bt, err)
+	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine, plan.backupType()), plan.key(routine.Name))
+	if err := s.scheduler.ScheduleJob(jobDetail, trigger); err != nil {
+		return fmt.Errorf("failed to schedule %s backup: %w", plan.backupType(), err)
 	}
 
 	return nil
 }
 
-// TriggerAdHocFullBackup schedules a one-off full backup for routineName.
-func (s *BackupScheduler) TriggerAdHocFullBackup(routine *model.BackupRoutine, delay time.Duration) error {
-	return s.triggerAdHocBackup(routine, delay, model.BackupTypeFull)
+// jobPlan says which backup a Quartz job of a routine runs, under which key, and when it fires.
+type jobPlan interface {
+	backupType() model.BackupType
+	key(routineName string) *quartz.JobKey
+	trigger(routineName string) (quartz.Trigger, error)
 }
 
-// TriggerAdHocIncrementalBackup schedules a one-off incremental backup for routineName.
-func (s *BackupScheduler) TriggerAdHocIncrementalBackup(routine *model.BackupRoutine, delay time.Duration) error {
-	return s.triggerAdHocBackup(routine, delay, model.BackupTypeIncremental)
+// cronPlan fires on the routine's cron schedule, under a stable key in the scheduled group.
+type cronPlan struct {
+	bt       model.BackupType
+	schedule model.Schedule
 }
 
-// triggerAdHocBackup schedules a single run-once job in the ad-hoc group after at least [minAdHocBackupDelay].
-func (s *BackupScheduler) triggerAdHocBackup(
-	routine *model.BackupRoutine,
-	delay time.Duration,
-	jt model.BackupType,
-) error {
-	jobDetail := quartz.NewJobDetail(newBackupJob(s.orchestrator, routine, jt), adhocKey(routine.Name))
+func (p cronPlan) backupType() model.BackupType { return p.bt }
 
-	return s.scheduler.ScheduleJob(jobDetail, quartz.NewRunOnceTrigger(max(delay, minAdHocBackupDelay)))
+func (p cronPlan) key(routineName string) *quartz.JobKey { return jobKey(routineName, p.bt) }
+
+func (p cronPlan) trigger(routineName string) (quartz.Trigger, error) {
+	cronTrigger, err := quartz.NewCronTriggerWithLoc(p.schedule.Cron, p.schedule.Location)
+	if err != nil {
+		return nil, err
+	}
+
+	fireTime, err := cronTrigger.NextFireTime(time.Now().UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("Schedule", attr.Routine(routineName), slog.Any("type", p.bt), slog.Any("nextRun", time.Unix(0, fireTime)))
+
+	return cronTrigger, nil
+}
+
+// adHocPlan fires once, at least [minAdHocBackupDelay] from now, under a unique key in the
+// ad-hoc group.
+type adHocPlan struct {
+	bt    model.BackupType
+	delay time.Duration
+}
+
+func (p adHocPlan) backupType() model.BackupType { return p.bt }
+
+func (p adHocPlan) key(routineName string) *quartz.JobKey { return adhocKey(routineName) }
+
+func (p adHocPlan) trigger(string) (quartz.Trigger, error) {
+	return quartz.NewRunOnceTrigger(max(p.delay, minAdHocBackupDelay)), nil
 }
 
 // NewScheduler creates a new quartz.Scheduler.
