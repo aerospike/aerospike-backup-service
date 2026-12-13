@@ -145,7 +145,7 @@ func (s *ServerBuildSuite) abortRunningBackups() {
 		running := false
 		for id, job := range statusRows(s.info("backup-status")) {
 			// The server reports a job's finish time once the job has finished on the node.
-			if job["finish_time"] != "" {
+			if finish := job["finish_time"]; finish != "" && finish != "-" {
 				continue
 			}
 
