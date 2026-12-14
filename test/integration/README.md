@@ -58,21 +58,21 @@ test is about; everything else comes from the minimal base config.
 `TestServerBackup` runs the same scenarios as the scan tests in `restore_path_test.go`,
 `restore_timestamp_test.go` and `restore_timestamp_cumulative_test.go` with `backup-mode:
 server` (`server_backup_test.go`), and checks the routine, policy and API features a server
-backup should honour (`server_backup_features_test.go`). Server-side backup is not in a
-published image, so the suite starts a single-node cluster from a locally built `asd` in the
-`aerospike-builder:latest` image, and skips when the build is missing:
+backup should honour (`server_backup_features_test.go`). The suite starts a
+single-node cluster from a locally built `asd` in the `aerospike-builder:latest` image, or from a
+server image, and skips when it has neither:
 
 - `ABS_IT_ASD_BINARY`: the `asd` binary, built for Linux on the Docker host's architecture.
   Default: `~/work/aerospike-server/target/Linux-<arch>/bin/asd`.
-- `ABS_IT_SERVER_IMAGE`: an image of a server branch with server-side backup, started instead of
-  the `asd` binary.
+- `ABS_IT_SERVER_IMAGE`: a server image with server-side backup (8.2.1 or later), started instead
+  of the `asd` binary.
 - `ABS_IT_FEATURES_CONF`: the Enterprise feature key file.
   Default: `~/work/aerospike-server-enterprise/etc/features.conf`.
 
 The other suites start `aerospike/aerospike-server-enterprise:8.1`, or the image
 `ABS_IT_AEROSPIKE_IMAGE` names. On pull requests, the `Integration test` workflow runs every suite
-against unreleased server images from JFrog: the nightly master build and the newest build of the
-server-side backup branch.
+against server images from JFrog: the nightly master build, and the 8.2.1.0 build for the
+server-side backup suite.
 
 A restore goes into the cluster the backup came from, so a test changes or empties the namespace
 between the backup and the restore: the restore shows in what it changes. Each check a scan
