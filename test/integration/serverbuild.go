@@ -33,10 +33,9 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// Environment variables naming the Aerospike server build ServerBuildSuite runs. Server-side
-// backup is not in a published image yet, so the suite runs a locally built asd, or an
-// unpublished image of a server branch that has it. Unset, the files default to where the server
-// repositories build them under ~/work; the suite skips when they are not there.
+// Environment variables naming the Aerospike server build ServerBuildSuite runs: a locally built
+// asd, or a server image with server-side backup (8.2.1 or later). Unset, the files default to
+// where the server repositories build them under ~/work; the suite skips when they are not there.
 const (
 	// envServerImage is an image whose asd has server-side backup. Set, the suite starts it in
 	// place of the asd binary.
@@ -93,6 +92,8 @@ var serverConf string
 type ServerBuildSuite struct {
 	Suite
 
+	// node is the container of the cluster's only node.
+	node testcontainers.Container
 	// s3Endpoint is the MinIO endpoint, reachable from this host and from containers.
 	s3Endpoint string
 }
@@ -103,7 +104,8 @@ func (s *ServerBuildSuite) SetupSuite() {
 	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
 	image, binds := s.serverNodeImage()
 
-	s.seedNode, s.client = s.startServerBuild(image, append(binds, featuresConf+":/etc/aerospike/features.conf:ro"))
+	s.node, s.seedNode, s.client = s.startServerBuild(image,
+		append(binds, featuresConf+":/etc/aerospike/features.conf:ro"))
 	s.s3Endpoint = s.startSharedMinIO()
 }
 
@@ -278,12 +280,18 @@ func (s *ServerBuildSuite) assertNoClusterConfiguration(storagePath, key string)
 }
 
 // startServerBuild starts a single-node cluster from image with the host files binds mounts, and
-// connects a client to it.
-func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.SeedNode, *as.Client) {
+// connects a client to it. The node's host port is pinned, so that restartServer brings the node
+// back at the same address.
+func (s *ServerBuildSuite) startServerBuild(
+	image string,
+	binds []string,
+) (testcontainers.Container, dto.SeedNode, *as.Client) {
 	ctx := s.T().Context()
+	_, pinPort := s.pinnedHostPort(serverPort)
 
 	node, err := testcontainers.Run(ctx, image,
 		testcontainers.WithExposedPorts(serverPort),
+		pinPort,
 		testcontainers.WithHostConfigModifier(func(hostConfig *container.HostConfig) {
 			hostConfig.Binds = append(hostConfig.Binds, binds...)
 		}),
@@ -320,7 +328,28 @@ func (s *ServerBuildSuite) startServerBuild(image string, binds []string) (dto.S
 	s.T().Cleanup(client.Close)
 	client.DefaultInfoPolicy.Timeout = serverInfoTimeout
 
-	return dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
+	return node, dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
+}
+
+// restartServer stops asd and starts it again on the data it had, and waits until the node
+// answers again. The cluster has one node, so this restarts the whole cluster.
+func (s *ServerBuildSuite) restartServer() {
+	ctx := s.T().Context()
+	stopTimeout := serverStartTimeout
+	s.Require().NoError(s.node.Stop(ctx, &stopTimeout))
+	s.Require().NoError(s.node.Start(ctx))
+
+	ok := s.eventually(serverStartTimeout, pollInterval, func() bool {
+		node, err := s.client.Cluster().GetRandomNode()
+		if err != nil {
+			return false
+		}
+
+		_, err = node.RequestInfo(s.client.DefaultInfoPolicy, "build")
+
+		return err == nil
+	})
+	s.Require().True(ok, "the node did not answer %s after its restart", serverStartTimeout)
 }
 
 // waitForFinishedBackup waits until ABS reports the backup of backupType triggered last as
