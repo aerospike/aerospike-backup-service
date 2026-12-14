@@ -16,6 +16,11 @@ const (
 	backupTimeout = 30 * time.Second
 	// pollInterval is how often the service is asked again while waiting.
 	pollInterval = 250 * time.Millisecond
+	// everySecond is a cron expression, with the seconds field ABS takes, that fires every second.
+	everySecond = "* * * * * *"
+	// quietPeriod is how long a test watches for a backup that must not start: several firings of
+	// everySecond.
+	quietPeriod = 3 * time.Second
 )
 
 // Suite is what every integration suite embeds: the Aerospike node ABS backs up
@@ -32,7 +37,7 @@ type Suite struct {
 // PlainClusterSuite backs up from one Aerospike node with security off, started
 // once for the whole suite. Use it when the cluster is not what is under test.
 //
-// All tests share the one namespace, so they must not call T().Parallel().
+// All tests share the node's namespaces, so they must not call T().Parallel().
 type PlainClusterSuite struct {
 	Suite
 }
@@ -42,10 +47,30 @@ func (s *PlainClusterSuite) SetupSuite() {
 	s.startAerospike()
 }
 
-// SetupTest hands every test an empty namespace.
+// SetupTest hands every test empty namespaces.
 func (s *PlainClusterSuite) SetupTest() {
 	s.skipOtherShards()
+	s.truncateNamespaces()
+}
+
+// truncateNamespaces deletes every record in both namespaces of the plain node.
+func (s *PlainClusterSuite) truncateNamespaces() {
 	s.truncateNamespace()
+	s.Require().NoError(s.client.Truncate(nil, secondNamespace, "", nil))
+}
+
+// recordCount counts the records in setName of ns.
+func (s *Suite) recordCount(ns string) int {
+	records, err := s.client.ScanAll(nil, ns, setName)
+	s.Require().NoError(err)
+
+	count := 0
+	for result := range records.Results() {
+		s.Require().NoError(result.Err)
+		count++
+	}
+
+	return count
 }
 
 // truncateNamespace deletes every record in the test namespace.

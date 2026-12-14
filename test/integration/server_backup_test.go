@@ -3,6 +3,8 @@
 package integration
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
@@ -81,6 +83,32 @@ func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 	indexes := s.indexes()
 	s.Contains(indexes, "age_sidx", "secondary index not backed up or not restored")
 	s.Contains(indexes, "set_sidx", "set index not backed up or not restored")
+}
+
+// TestServerBackupRestoreWithUDFs (B5) backs up a registered UDF with server-side backup, removes
+// it, and checks that restoring the backup registers it again with the same content.
+func (s *ServerBackupSuite) TestServerBackupRestoreWithUDFs() {
+	const udfName = "abs_it_udf.lua"
+
+	// Random content, so that a UDF left over from another run cannot pass the check.
+	content := fmt.Sprintf("-- %d\nfunction identity(rec)\n  return rec\nend\n", rand.Int64()) //nolint:gosec // test data
+
+	e := s.setupEnv(s.serverBackupConfig, fuzzyBackups)
+
+	s.registerUDF(udfName, content)
+	// Missing when the test failed before restoring.
+	s.T().Cleanup(func() { _, _ = s.client.RemoveUDF(nil, udfName) })
+
+	s.triggerFullBackup(e)
+	fullBackup := s.waitForFinishedBackup(e, model.BackupTypeFull)
+	s.Run("backup_udf_count", func() {
+		s.Equal(uint64(1), fullBackup.UDFCount)
+	})
+
+	s.removeUDF(udfName)
+	s.restoreFuzzyIntoEmpty(e, fullBackup.Key)
+
+	s.Equal(content, s.udfContent(udfName), "UDF not backed up or not restored")
 }
 
 // TestServerRestoreByTimestampWorkflow mirrors TestRestoreByTimestampWorkflow with server-side

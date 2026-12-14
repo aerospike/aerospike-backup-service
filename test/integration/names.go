@@ -11,6 +11,7 @@ const (
 	routineName     = "integrationRoutine"
 	secretAgentName = "secretAgent"
 	namespace       = "test"
+	secondNamespace = "second" // the plain node's other namespace
 	setName         = "filteredSet"
 	ageBin          = "age"
 )

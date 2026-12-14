@@ -31,6 +31,7 @@ const (
 	adminUser     = "admin"
 	adminPassword = "admin"
 	readWriteRole = "read-write"
+	truncateRole  = "truncate"
 )
 
 const (
@@ -127,7 +128,7 @@ func (s *SecuredClusterSuite) startSecuredNode(profile authProfile) securedNode 
 	admin := node.adminClient
 	s.Require().NoError(admin.CreateUser(nil, intUser, intPassword, []string{readWriteRole}))
 	s.Require().NoError(admin.GrantRoles(
-		nil, adminUser, []string{"sys-admin", "truncate", readWriteRole},
+		nil, adminUser, []string{"sys-admin", truncateRole, readWriteRole},
 	))
 	if profile.requiresClientCert() {
 		s.Require().NoError(admin.CreatePKIUser(nil, pkiUser, []string{readWriteRole}))

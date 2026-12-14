@@ -4,7 +4,9 @@ package integration
 
 import (
 	"cmp"
+	_ "embed"
 	"os"
+	"strings"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
 	as "github.com/aerospike/aerospike-client-go/v8"
@@ -16,18 +18,29 @@ import (
 // server build, such as a nightly one.
 const envAerospikeImage = "ABS_IT_AEROSPIKE_IMAGE"
 
+// plainConfPath is where the plain node reads plainConf from.
+const plainConfPath = "/etc/aerospike/plain.conf"
+
 //nolint:gochecknoglobals // read once from the environment.
 var aerospikeImage = cmp.Or(os.Getenv(envAerospikeImage), "aerospike/aerospike-server-enterprise:8.1")
 
-// startAerospike starts a stock EE node with no security and connects the shared
-// client to it.
+// plainConf is the configuration of the plain node: the stock one, with secondNamespace added.
+//
+//go:embed testdata/plain_aerospike.conf
+var plainConf string
+
+// startAerospike starts an EE node with no security and the namespaces namespace and
+// secondNamespace, and connects the shared client to it.
 func (s *Suite) startAerospike() {
 	ctx := s.T().Context()
 
 	asContainer, err := tcAerospike.Run(ctx, aerospikeImage,
-		testcontainers.WithEnv(map[string]string{
-			"REPL_FACTOR": "1",
+		testcontainers.WithFiles(testcontainers.ContainerFile{
+			Reader:            strings.NewReader(plainConf),
+			ContainerFilePath: plainConfPath,
+			FileMode:          0o644,
 		}),
+		testcontainers.WithCmd("asd", "--config-file", plainConfPath),
 	)
 	s.Require().NoError(err)
 	s.terminateOnCleanup(asContainer, "aerospike")

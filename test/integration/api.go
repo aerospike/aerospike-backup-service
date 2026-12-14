@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"fmt"
@@ -20,7 +21,12 @@ import (
 // backupsURL is the ad-hoc backup endpoint of the routine baseConfig creates: POST
 // runs a backup of that type now, GET lists the ones that exist.
 func (e *env) backupsURL(backupType model.BackupType) string {
-	return fmt.Sprintf("%s/v1/backups/%s/%s", e.baseURL, backupType, routineName)
+	return e.routineBackupsURL(routineName, backupType)
+}
+
+// routineBackupsURL is backupsURL for the routine named routine.
+func (e *env) routineBackupsURL(routine string, backupType model.BackupType) string {
+	return fmt.Sprintf("%s/v1/backups/%s/%s", e.baseURL, backupType, routine)
 }
 
 // triggerFullBackup asks ABS to run a full backup now.
@@ -100,7 +106,12 @@ func (s *Suite) triggerBackup(e *env, backupType model.BackupType) {
 }
 
 func (s *Suite) getBackups(e *env, backupType model.BackupType) []dto.BackupDetails {
-	status, body := s.do(e, http.MethodGet, e.backupsURL(backupType), nil)
+	return s.getRoutineBackups(e, routineName, backupType)
+}
+
+// getRoutineBackups lists the backups of backupType of the routine named routine.
+func (s *Suite) getRoutineBackups(e *env, routine string, backupType model.BackupType) []dto.BackupDetails {
+	status, body := s.do(e, http.MethodGet, e.routineBackupsURL(routine, backupType), nil)
 	s.Require().Equal(http.StatusOK, status, "list %s backups: %s", backupType, body)
 
 	var backups []dto.BackupDetails
@@ -132,6 +143,24 @@ func (s *Suite) waitForNewBackup(e *env, backupType model.BackupType) dto.Backup
 	})
 	s.Require().True(ok, "routine %q listed no %s backup created after %s within %s",
 		routineName, backupType, after, backupTimeout)
+
+	return newest
+}
+
+// waitForRoutineBackupAfter polls until the routine named routine lists a full backup created
+// after `after`, such as one the scheduler started, and returns it.
+func (s *Suite) waitForRoutineBackupAfter(e *env, routine string, after time.Time) dto.BackupDetails {
+	var newest dto.BackupDetails
+	ok := s.eventually(backupTimeout, pollInterval, func() bool {
+		backups := s.getRoutineBackups(e, routine, model.BackupTypeFull)
+		if len(backups) == 0 {
+			return false
+		}
+		newest = backups[len(backups)-1] // listings are sorted by creation time
+
+		return newest.Created.After(after)
+	})
+	s.Require().True(ok, "routine %q listed no full backup created after %s within %s", routine, after, backupTimeout)
 
 	return newest
 }
@@ -254,6 +283,97 @@ func (s *Suite) waitForRestoreEnd(e *env, jobID int64, timeout time.Duration) dt
 	s.Require().True(ok, "restore job %d was still running after %s", jobID, timeout)
 
 	return job
+}
+
+// retrieveClusterConfiguration polls GET /v1/retrieve/configuration of the routine, for up to
+// timeout, until it returns the configuration of the newest full backup, and returns the name and
+// content of the one file it holds: the seed node's configuration.
+func (s *Suite) retrieveClusterConfiguration(e *env, timeout time.Duration) (string, string) {
+	retrieveURL := fmt.Sprintf("%s/v1/retrieve/configuration/%s/%d", e.baseURL, routineName, time.Now().UnixMilli())
+
+	var body []byte
+	ok := s.eventually(timeout, pollInterval, func() bool {
+		var status int
+		status, body = s.do(e, http.MethodGet, retrieveURL, nil)
+		return status == http.StatusOK
+	})
+	s.Require().True(ok, "the cluster configuration is not retrieved: %s", body)
+
+	archive, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+	s.Require().NoError(err)
+	s.Require().Len(archive.File, 1, "one configuration file per node")
+	file, err := archive.File[0].Open()
+	s.Require().NoError(err)
+	content, err := io.ReadAll(file)
+	s.Require().NoError(err)
+	s.Require().NoError(file.Close())
+
+	return archive.File[0].Name, string(content)
+}
+
+// routineState reads the state of the routine baseConfig creates through
+// GET /v1/backups/currentBackup.
+func (s *Suite) routineState(e *env) dto.RoutineState {
+	status, body := s.do(e, http.MethodGet, fmt.Sprintf("%s/v1/backups/currentBackup/%s", e.baseURL, routineName), nil)
+	s.Require().Equal(http.StatusOK, status, "routine state: %s", body)
+
+	var state dto.RoutineState
+	s.Require().NoError(decoder.Deserialize(&state, bytes.NewReader(body), decoder.JSON))
+
+	return state
+}
+
+// waitForNoBackupRunning polls until the routine state shows no backup running.
+func (s *Suite) waitForNoBackupRunning(e *env) {
+	var state dto.RoutineState
+	ok := s.eventually(backupTimeout, pollInterval, func() bool {
+		state = s.routineState(e)
+		return state.Full == nil && state.Incremental == nil
+	})
+	s.Require().True(ok, "a backup still runs: %+v", state)
+}
+
+// cancelBackup cancels the routine's running backups through POST /v1/backups/cancel.
+func (s *Suite) cancelBackup(e *env) {
+	status, body := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/backups/cancel/%s", e.baseURL, routineName), nil)
+	s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)
+}
+
+// scheduleFullBackup asks ABS through POST /v1/backups/schedule to run one full backup of the
+// routine after delay.
+func (s *Suite) scheduleFullBackup(e *env, delay time.Duration) {
+	url := fmt.Sprintf("%s/v1/backups/schedule/%s?delay=%d", e.baseURL, routineName, delay.Milliseconds())
+	status, body := s.do(e, http.MethodPost, url, nil)
+	s.Require().Equal(http.StatusAccepted, status, "schedule a full backup: %s", body)
+}
+
+// setRoutineEnabled enables or disables the routine through PUT /v1/config/routines/{name}/enable
+// or /disable.
+func (s *Suite) setRoutineEnabled(e *env, enabled bool) {
+	action := "disable"
+	if enabled {
+		action = "enable"
+	}
+
+	url := fmt.Sprintf("%s/v1/config/routines/%s/%s", e.baseURL, routineName, action)
+	status, body := s.do(e, http.MethodPut, url, nil)
+	s.Require().Equal(http.StatusNoContent, status, "%s the routine: %s", action, body)
+}
+
+// addConfigEntity adds entity as name to section of the configuration, such as storage, policies or
+// routines, through POST /v1/config/{section}/{name}.
+func (s *Suite) addConfigEntity(e *env, section, name string, entity any) {
+	body, err := decoder.Marshal(entity, decoder.JSON, false)
+	s.Require().NoError(err)
+
+	status, response := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/config/%s/%s", e.baseURL, section, name), body)
+	s.Require().Equal(http.StatusCreated, status, "add %s %s: %s", section, name, response)
+}
+
+// applyConfig makes ABS reload its configuration file through POST /v1/config/apply.
+func (s *Suite) applyConfig(e *env) {
+	status, body := s.do(e, http.MethodPost, e.baseURL+"/v1/config/apply", nil)
+	s.Require().Equal(http.StatusOK, status, "apply the configuration: %s", body)
 }
 
 // do sends one request to ABS and returns the status code and the whole body.
