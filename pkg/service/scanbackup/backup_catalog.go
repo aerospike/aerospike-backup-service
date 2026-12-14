@@ -179,11 +179,15 @@ func (c *backupCatalog) getPathBackups(ctx context.Context, filter *service.Path
 
 // pathsRelativeToStorage normalizes paths from ReadFileNames to be relative to storage root.
 // ReadFile expects paths relative to storage; this strips the storage prefix when present.
+// The prefix is a whole directory: "." (the root itself) strips nothing, and "base" does not
+// strip the start of "basement".
 func pathsRelativeToStorage(files []string, storagePrefix string) []string {
 	out := make([]string, 0, len(files))
 	for _, p := range files {
-		rel := strings.Trim(strings.TrimPrefix(p, storagePrefix), "/")
-		out = append(out, rel)
+		if rel, ok := strings.CutPrefix(p, storagePrefix+"/"); ok && storagePrefix != "." {
+			p = rel
+		}
+		out = append(out, strings.Trim(p, "/"))
 	}
 	return out
 }
