@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       package_version: ${{ steps.metadata.outputs.PACKAGE_VERSION }}
+      docker_version: ${{ steps.metadata.outputs.DOCKER_VERSION }}
       go_version: ${{ steps.metadata.outputs.GO_VERSION }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -114,6 +115,7 @@ jobs:
 
           {
             echo "PACKAGE_VERSION=$PACKAGE_VERSION"
+            echo "DOCKER_VERSION=${PACKAGE_VERSION#v}"
             echo "GO_VERSION=$GO_VERSION"
           } >> "$GITHUB_OUTPUT"
 
@@ -142,8 +144,9 @@ jobs:
       image-name: aerospike-backup-service
       app-name: Aerospike Backup Service
       app-version: ${{ needs.prepare.outputs.package_version }}
-      # Version tag only: the major and `latest` moving tags are never emitted from a rebuild.
-      versions-override: ${{ needs.prepare.outputs.package_version }}
+      # Version tag only, without the leading `v` (as pre-release.yml does, so the tag is `3.7.1`,
+      # not `v3.7.1`): the major and `latest` moving tags are never emitted from a rebuild.
+      versions-override: ${{ needs.prepare.outputs.docker_version }}
       context: .
       file: Dockerfile
       build-args-json: >-
