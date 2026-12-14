@@ -48,6 +48,16 @@ func TestEmptyEntry(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestValidatePartitionList_BackupGoGrammar checks that entries backup-go cannot parse are
+// rejected, though they hold a valid number.
+func TestValidatePartitionList_BackupGoGrammar(t *testing.T) {
+	for _, list := range []string{"0, 100", " 100", "100 ", "+5", "05-10", "1-+5"} {
+		t.Run(list, func(t *testing.T) {
+			require.Error(t, validatePartitionList(list))
+		})
+	}
+}
+
 func TestBackupRoutine_ToModel(t *testing.T) {
 	routineDTO := &BackupRoutine{
 		BackupPolicy:     "policy1",
