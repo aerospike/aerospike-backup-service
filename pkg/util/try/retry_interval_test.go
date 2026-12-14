@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aerospike/backup-go/models"
+	"github.com/aerospike/backup-go/retry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,7 +27,12 @@ func TestRetry_SaturatedBackoffStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
-	policy := models.RetryPolicy{BaseTimeout: time.Millisecond, Multiplier: 1e300, MaxRetries: 3}
+	policy := models.RetryPolicy{
+		BaseTimeout: time.Millisecond,
+		Multiplier:  1e300,
+		MaxRetries:  3,
+		ShouldRetry: retry.Aerospike,
+	}
 	start := time.Now()
 	err := Retry(ctx, policy, slog.Default(), func() error { return errors.New("boom") }, func() {})
 

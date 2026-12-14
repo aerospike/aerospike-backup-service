@@ -14,6 +14,7 @@ import (
 	"github.com/aerospike/aerospike-client-go/v8/types"
 	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/models"
+	"github.com/aerospike/backup-go/retry"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,6 +29,7 @@ var testRetryPolicy = models.RetryPolicy{
 	MaxRetries:  2,
 	BaseTimeout: 100 * time.Millisecond,
 	Multiplier:  1,
+	ShouldRetry: retry.Aerospike,
 }
 
 func Test_timer(t *testing.T) {
@@ -119,23 +121,12 @@ func Test_retry_stops_on_a_failure_ShouldRetry_rules_out(t *testing.T) {
 	require.Equal(t, 0, onRetryCalls, "onRetry should not be called for non-retryable error")
 }
 
-func Test_retry_without_ShouldRetry_retries_every_failure(t *testing.T) {
-	attempts := 0
-
-	err := Retry(t.Context(), testRetryPolicy, slog.Default(), func() error {
-		attempts++
-		return asFailure(types.PARAMETER_ERROR)
-	}, func() {})
-
-	require.Error(t, err)
-	require.Equal(t, int(testRetryPolicy.MaxRetries)+1, attempts)
-}
-
 func Test_canceled_context_interrupts_backoff(t *testing.T) {
 	policy := models.RetryPolicy{
 		MaxRetries:  5,
 		BaseTimeout: time.Minute,
 		Multiplier:  1,
+		ShouldRetry: retry.Aerospike,
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	attempts := 0

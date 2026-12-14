@@ -16,9 +16,8 @@ import (
 // Pass a logger scoped with context (e.g. logger.With(slog.String("label", "backup"))).
 // onRetry is invoked before each Retry (not on the final failed attempt).
 //
-// A failure is tried again unless policy.ShouldRetry rules it out; without one, as in
-// [models.RetryPolicy.Do], every failure is. Cancellation is judged from ctx and
-// not from the error, because an operation may return context.Canceled for reasons of its own,
+// A failure is tried again unless policy.ShouldRetry rules it out. Cancellation is judged from
+// ctx and not from the error, because an operation may return context.Canceled for reasons of its own,
 // such as a pipeline stopping its workers after one of them failed, and that is a failure to
 // retry like any other. Only when ctx itself is done has the caller withdrawn; then the loop
 // stops at once, before any further attempt or back-off, and returns the last failure joined
@@ -47,7 +46,7 @@ func Retry(
 			return joinContextErr(lastErr, ctxErr)
 		}
 
-		if policy.ShouldRetry != nil && !policy.ShouldRetry(lastErr) {
+		if !policy.ShouldRetry(lastErr) {
 			logger.Info("Non-retryable error encountered, aborting without Retry", attr.Error(lastErr))
 			return lastErr
 		}
