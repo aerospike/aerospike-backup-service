@@ -1,0 +1,218 @@
+name: Rebuild Container Image of a Released Version (Shared Workflows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Already released version whose container image is rebuilt (e.g. v3.7.1). Run this workflow from the release/hotfix branch cut from that tag, not from dev.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Rebuilds ONLY the Docker image of an already released version, to pick up base-image (Alpine)
+# security fixes. No code change and no version bump: the packages and the Helm chart are not
+# rebuilt, and nothing under pre-release.yml's re-release guard is bypassed.
+#
+# How it fits the pipeline:
+#   1. The image is built and pushed to JFrog DEV with the shared workflow's immutable
+#      `<version>_<timestamp>` tag. The `{version}` tag is also written, but only moves
+#      once the bundle is promoted to PROD.
+#   2. A container-only release bundle is created. `jf-bundle-revision: auto` appends
+#      `<run_id>-<run_attempt>` to the bundle version, so it does not collide with the
+#      bundle of the original release (which is already locked and promoted).
+#   3. The bundle is promoted to TEST here. TEST -> STAGE -> PROD stay manual (QE, PM/EM), exactly
+#      as for a normal release. On PROD, artifact-publisher publishes to Docker Hub.
+#   4. DevOps then moves the `{version}` and `latest` tags on Docker Hub to the new image.
+#      This repository never pushes moving tags to public registries.
+#
+# The shared build workflow checks out the ref this workflow was dispatched on and has no `ref`
+# input, so dispatch it from a branch that is the released tag plus this file. The VERSION guard
+# below refuses to run from anything else (e.g. dev), which would ship unreleased code under an
+# old version number.
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    outputs:
+      package_version: ${{ steps.metadata.outputs.PACKAGE_VERSION }}
+      go_version: ${{ steps.metadata.outputs.GO_VERSION }}
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          ref: ${{ github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+
+      - name: Get Metadata
+        id: metadata
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ ! -f VERSION ]; then
+            echo "::error::VERSION file not found." >&2
+            exit 1
+          fi
+          PACKAGE_VERSION=$(cat VERSION)
+
+          # The shared workflow builds whatever this ref contains. Refuse anything but the
+          # released version's own sources.
+          if [ "$PACKAGE_VERSION" != "$INPUT_VERSION" ]; then
+            echo "::error::VERSION file says '$PACKAGE_VERSION' but the input is '$INPUT_VERSION'. Dispatch this workflow on the branch cut from tag $INPUT_VERSION, not on ${GITHUB_REF_NAME}."
+            exit 1
+          fi
+          if ! [[ "$PACKAGE_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$PACKAGE_VERSION' is not a final release version (vX.Y.Z)."
+            exit 1
+          fi
+
+          # Only rebuild what actually shipped: the tag must exist and match the checked-out commit's tree.
+          git fetch --depth=1 origin "refs/tags/${PACKAGE_VERSION}:refs/tags/${PACKAGE_VERSION}"
+          if ! git diff --quiet "refs/tags/${PACKAGE_VERSION}" HEAD -- . ':(exclude).github'; then
+            echo "::error::This ref differs from tag ${PACKAGE_VERSION} outside .github/. A rebuild must ship the released sources unchanged."
+            git diff --stat "refs/tags/${PACKAGE_VERSION}" HEAD -- . ':(exclude).github'
+            exit 1
+          fi
+
+          # Same Go resolution as pre-release.yml: newest patch of go.mod's minor that already has
+          # a golang image on Docker Hub (go.dev lists releases before the image is published).
+          GO_MINOR="go$(go mod edit -json | jq -r '.Go' | cut -d. -f1-2)"
+          GO_CANDIDATES="$(curl -s 'https://go.dev/dl/?mode=json&include=all' | \
+            jq -r --arg ver "$GO_MINOR" '.[] | select(.version | startswith($ver)) | .version' | \
+            sort -rV)"
+          if [ -z "$GO_CANDIDATES" ]; then
+            echo "::error::Failed to resolve any Go version candidates for $GO_MINOR." >&2
+            exit 1
+          fi
+          GO_VERSION=""
+          while IFS= read -r candidate; do
+            candidate_version="${candidate#go}"
+            status="$(curl -s -o /dev/null -w '%{http_code}' \
+              "https://hub.docker.com/v2/repositories/library/golang/tags/${candidate_version}")"
+            if [ "$status" = "200" ]; then
+              GO_VERSION="$candidate_version"
+              break
+            fi
+            echo "  golang:${candidate_version} not published on Docker Hub yet (HTTP $status), trying older patch..."
+          done <<< "$GO_CANDIDATES"
+          if [ -z "$GO_VERSION" ]; then
+            echo "::error::Failed to resolve a Go version with a published Docker Hub image." >&2
+            exit 1
+          fi
+
+          {
+            echo "PACKAGE_VERSION=$PACKAGE_VERSION"
+            echo "GO_VERSION=$GO_VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Container image rebuild"
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Released version | \`$PACKAGE_VERSION\` |"
+            echo "| Go toolchain version | \`$GO_VERSION\` |"
+            echo ""
+            echo "Only the container image is rebuilt (fresh \`apk upgrade\` on \`alpine:3.24\`). Packages and Helm chart are untouched."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-docker-image:
+    needs: [prepare]
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+      attestations: write
+    uses: aerospike/shared-workflows/.github/workflows/reusable_docker-build-deploy.yaml@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+    with:
+      jf-project: ${{ vars.JF_PROJECT }}
+      repo-scope: -container-dev-local
+      jf-build-name: aerospike-backup-service-container
+      image-name: aerospike-backup-service
+      app-name: Aerospike Backup Service
+      app-version: ${{ needs.prepare.outputs.package_version }}
+      # Version tag only: the major and `latest` moving tags are never emitted from a rebuild.
+      versions-override: ${{ needs.prepare.outputs.package_version }}
+      context: .
+      file: Dockerfile
+      build-args-json: >-
+        {"GO_VERSION":"${{ needs.prepare.outputs.go_version }}","REGISTRY":"docker.io","BUILD_MODE":"release"}
+      labels-json: >-
+        {"org.opencontainers.image.title":"Aerospike Backup Service",
+        "org.opencontainers.image.description":"Aerospike Backup Service provides a set of REST APIs to schedule full and incremental backups. Additionally, these APIs can be used to restore data from a backup to a cluster",
+        "org.opencontainers.image.documentation":"https://github.com/aerospike/aerospike-backup-service?tab=readme-ov-file#aerospike-backup-service",
+        "org.opencontainers.image.base.name":"docker.io/alpine:3.24",
+        "org.opencontainers.image.vendor":"Aerospike",
+        "org.opencontainers.image.licenses":"Apache-2.0"}
+
+  create-release-bundle:
+    needs: [prepare, build-docker-image]
+    permissions:
+      contents: read
+      id-token: write
+    uses: aerospike/shared-workflows/.github/workflows/reusable_create-release-bundle.yaml@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+    with:
+      gh-workflows-ref: v5.0.0
+      jf-project: ${{ vars.JF_PROJECT }}
+      jf-bundle-name: aerospike-backup-service
+      version: ${{ needs.prepare.outputs.package_version }}
+      # Distinct bundle per rebuild; the original release bundle is promoted and immutable.
+      jf-bundle-revision: auto
+      # The container build's build-NUMBER is github.run_number (see pre-release.yml).
+      jf-build-names: aerospike-backup-service-container:${{ github.run_number }}
+
+  promote-bundle-to-test:
+    needs: [create-release-bundle]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    env:
+      BUNDLE_NAME: aerospike-backup-service
+      BUNDLE_VERSION: ${{ needs.create-release-bundle.outputs.bundle-version }}
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Login to JFrog
+        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        env:
+          JF_URL: ${{ vars.JF_ARTIFACTORY_URL }}
+          JF_PROJECT: ${{ vars.JF_PROJECT }}
+        with:
+          oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
+          oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
+
+      - name: Promote release bundle to TEST
+        uses: aerospike/shared-workflows/.github/actions/promote-release-bundle@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+        with:
+          bundle-name: ${{ env.BUNDLE_NAME }}
+          version: ${{ env.BUNDLE_VERSION }}
+          environment: TEST
+          jf-project: ${{ vars.JF_PROJECT }}
+
+      - name: Summarize promotion
+        if: always()
+        run: |
+          {
+            echo "### Container rebuild promoted to JFrog TEST"
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Bundle name | \`${BUNDLE_NAME}\` |"
+            echo "| Bundle version | \`${BUNDLE_VERSION}\` |"
+            echo ""
+            echo "Next: QE promotes to STAGE, a PM/EM to PROD (promote-to-prod.yml with this bundle version). artifact-publisher then pushes to Docker Hub; ask DevOps to move the \`${{ inputs.version }}\` and \`latest\` tags."
+          } >> "$GITHUB_STEP_SUMMARY"
