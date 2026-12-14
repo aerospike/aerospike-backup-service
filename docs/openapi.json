@@ -4176,10 +4176,24 @@
                         "type": "integer",
                         "example": 1048576
                     },
+                    "consistency": {
+                        "description": "The consistency the backup achieved: strict, or fuzzy for a base scan only. Reported once\nthe backup commits.",
+                        "type": "string",
+                        "enum": [
+                            "strict",
+                            "fuzzy"
+                        ],
+                        "example": "strict"
+                    },
                     "error-reason": {
                         "description": "Why the job failed or was aborted, as the server reports it.",
                         "type": "string",
                         "example": "S3 PUT failed: 403 Forbidden"
+                    },
+                    "fallback-reason": {
+                        "description": "Why a best-effort backup fell back to fuzzy, as the server reports it.",
+                        "type": "string",
+                        "example": "node bb9020011ac4202 failed"
                     },
                     "finish-time": {
                         "description": "The time the job finished.",
