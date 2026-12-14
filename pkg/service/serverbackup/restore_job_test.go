@@ -457,31 +457,31 @@ func TestRestoreJob_ProgressDoesNotFall(t *testing.T) {
 	assert.InDelta(t, 0.6, job.Status().Progress, 1e-9)
 }
 
-// TestRestoreJob_RecordsPerSecond checks that the job reports the server's rate of applied records
-// while it runs, and 0 once it has ended, though the server keeps reporting the last rate.
+// TestRestoreJob_RecordsPerSecond checks that the job reports the server's rate of applied records.
 func TestRestoreJob_RecordsPerSecond(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		state infomodels.RestoreState
-		want  uint64
-	}{
-		{state: infomodels.RestoreStateActive, want: 300},
-		{state: infomodels.RestoreStateComplete},
-		{state: infomodels.RestoreStateFailed},
-		{state: infomodels.RestoreStateAborted},
-	}
-	for _, tt := range tests {
-		t.Run(string(tt.state), func(t *testing.T) {
-			t.Parallel()
+	job := newTestRestoreJob(nil, model.RestoreModeFuzzy)
+	job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 300})
 
-			job := newTestRestoreJob(nil, model.RestoreModeFuzzy)
-			job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 100})
-			job.storeCounts(&infomodels.ResponseRestoreState{State: tt.state, RecsPerSec: 300})
+	assert.Equal(t, &models.Metrics{RecordsPerSecond: 300}, job.Status().Metrics)
+}
 
-			assert.Equal(t, &models.Metrics{RecordsPerSecond: tt.want}, job.Status().Metrics)
-		})
-	}
+// TestRestoreJob_Wait_CompleteJobHasNoRate checks that a complete job reports no rate, though the
+// server keeps reporting its last one.
+func TestRestoreJob_Wait_CompleteJobHasNoRate(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
+		State: infomodels.RestoreStateComplete, NsState: infomodels.NamespaceStateNone, RecsPerSec: 300,
+	}, nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	require.NoError(t, job.Wait(t.Context()))
+
+	assert.Equal(t, &models.Metrics{}, job.Status().Metrics)
 }
 
 // TestRestoreJob_Wait_ReleasedJobHasNoRate checks that a job Wait gives up on while it runs

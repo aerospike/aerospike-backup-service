@@ -153,13 +153,7 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
-
-	// The server keeps reporting the last rate of a job that has ended.
-	if status.IsFinished() {
-		j.recsPerSec.Store(0)
-	} else {
-		j.recsPerSec.Store(status.RecsPerSec)
-	}
+	j.recsPerSec.Store(status.RecsPerSec)
 }
 
 // raiseProgress records that the job has got as far as done, from 0 to 1. A lower value is
@@ -183,7 +177,7 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 
 		return j.advance(ctx, status)
 	})
-	// Nothing updates the rate from here on, and a job that is still running is released below.
+	// The server keeps reporting the last rate of an ended job, and nothing updates it from here on.
 	j.recsPerSec.Store(0)
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
