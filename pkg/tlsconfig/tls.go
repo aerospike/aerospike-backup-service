@@ -19,7 +19,7 @@ import (
 
 var protocolMap = map[string]uint16{
 	"TLSv1.2": tls.VersionTLS12,
-	// "TLSv1.3": tls.VersionTLS13, //uncomment when server supports 1.3
+	"TLSv1.3": tls.VersionTLS13,
 }
 
 var cipherSuiteMap = func() map[string]uint16 {

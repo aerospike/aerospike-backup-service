@@ -238,6 +238,8 @@ func TestParseProtocols(t *testing.T) {
 	}{
 		{"EmptyInput", "", tls.VersionTLS12, 0, false},
 		{"WithSpaces", "  TLSv1.2  ", tls.VersionTLS12, tls.VersionTLS12, false},
+		{"TLS13", "TLSv1.3", tls.VersionTLS13, tls.VersionTLS13, false},
+		{"TLS12And13", "TLSv1.3 TLSv1.2", tls.VersionTLS12, tls.VersionTLS13, false},
 		{"InvalidVersion", "TLSv1.9", 0, 0, true},
 		{"MixedValidity", "TLSv1.2 BOGUS", 0, 0, true},
 	}
