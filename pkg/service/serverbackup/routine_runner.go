@@ -425,6 +425,8 @@ func newServerBackupJob(status *infomodels.ResponseBackupState) model.ServerBack
 		RecordsBackedUp:   status.RecsBackedUp,
 		BytesBackedUp:     status.BytesBackedUp,
 		RecordsReadFailed: status.RecsReadFailed,
+		Consistency:       model.BackupConsistency(status.AchievedConsistency),
+		FallbackReason:    status.FallbackReason,
 	}
 }
 
