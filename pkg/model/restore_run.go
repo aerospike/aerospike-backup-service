@@ -6,8 +6,8 @@ import "github.com/aerospike/backup-go/models"
 type RestoreRun struct {
 	// Counters are the counts of the run so far.
 	Counters RestoreCounters
-	// Metrics is the client-side throughput of a run in progress. It is nil when the backup mode
-	// measures none, and when the run has finished.
+	// Metrics is the throughput of a run in progress. A run that has finished reports none: nil
+	// or zero rates.
 	Metrics *models.Metrics
 	// Progress is the share of the whole restore job this run has done, from 0 to 1. It is zero
 	// when the backup mode measures the progress by the record counts.

@@ -13,6 +13,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 	"github.com/aerospike/backup-go"
+	"github.com/aerospike/backup-go/models"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 )
@@ -102,6 +103,8 @@ type restoreJob struct {
 	skippedRecords  atomic.Uint64
 	fresherRecords  atomic.Uint64
 	ignoredRecords  atomic.Uint64
+	// The rate of applied records the server last reported for the job, 0 once the job has ended.
+	recsPerSec atomic.Uint64
 
 	// Guards progress, which Status reads while Wait polls.
 	mu sync.Mutex
@@ -117,6 +120,7 @@ var _ service.RestoreHandler = (*restoreJob)(nil)
 // the number it wrote, durable deletes included. SkippedRecords is the number it read but did not
 // write for any reason but a newer live record, which FresherRecords counts. IgnoredRecords is the
 // number whose write failed and which the server tolerated because of ignore-record-error.
+// Metrics holds the rate of applied records only: the server reports no byte rate for a restore.
 // Progress is the job's share of the whole restore, scaled by how far the job has got.
 func (j *restoreJob) Status() model.RestoreRun {
 	j.mu.Lock()
@@ -130,11 +134,12 @@ func (j *restoreJob) Status() model.RestoreRun {
 			FresherRecords:  j.fresherRecords.Load(),
 			IgnoredRecords:  j.ignoredRecords.Load(),
 		},
+		Metrics:  &models.Metrics{RecordsPerSecond: j.recsPerSec.Load()},
 		Progress: j.weight * j.progress,
 	}
 }
 
-// storeCounts keeps the record counts and the progress of status. Every node reads every change
+// storeCounts keeps the record counts, the rate and the progress of status. Every node reads every change
 // segment and filters out the records of the partitions it does not own, so those are left out:
 // each record counts once, on the node that owns it. A fuzzy restore also filters out the records whose live
 // generation is not lower than the backup copy's: those are fresher, not skipped. Failed records
@@ -148,6 +153,7 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
+	j.recsPerSec.Store(status.RecsPerSec)
 }
 
 // raiseProgress records that the job has got as far as done, from 0 to 1. A lower value is
@@ -171,6 +177,8 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 
 		return j.advance(ctx, status)
 	})
+	// The server keeps reporting the last rate of an ended job, and nothing updates it from here on.
+	j.recsPerSec.Store(0)
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
 		j.raiseProgress(1)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
+	"github.com/aerospike/backup-go/models"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
@@ -454,6 +455,52 @@ func TestRestoreJob_ProgressDoesNotFall(t *testing.T) {
 	job.storeCounts(&infomodels.ResponseRestoreState{ProgressPct: 40})
 
 	assert.InDelta(t, 0.6, job.Status().Progress, 1e-9)
+}
+
+// TestRestoreJob_RecordsPerSecond checks that the job reports the server's rate of applied records.
+func TestRestoreJob_RecordsPerSecond(t *testing.T) {
+	t.Parallel()
+
+	job := newTestRestoreJob(nil, model.RestoreModeFuzzy)
+	job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 300})
+
+	assert.Equal(t, &models.Metrics{RecordsPerSecond: 300}, job.Status().Metrics)
+}
+
+// TestRestoreJob_Wait_CompleteJobHasNoRate checks that a complete job reports no rate, though the
+// server keeps reporting its last one.
+func TestRestoreJob_Wait_CompleteJobHasNoRate(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
+		State: infomodels.RestoreStateComplete, NsState: infomodels.NamespaceStateNone, RecsPerSec: 300,
+	}, nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	require.NoError(t, job.Wait(t.Context()))
+
+	assert.Equal(t, &models.Metrics{}, job.Status().Metrics)
+}
+
+// TestRestoreJob_Wait_ReleasedJobHasNoRate checks that a job Wait gives up on while it runs
+// reports no rate once Wait has released it.
+func TestRestoreJob_Wait_ReleasedJobHasNoRate(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 300})
+
+	require.ErrorIs(t, job.Wait(ctx), context.Canceled)
+	assert.Equal(t, &models.Metrics{}, job.Status().Metrics)
 }
 
 // TestRestoreJob_Wait_FailedWritesNotIgnored checks that the failed records of a job that did not
