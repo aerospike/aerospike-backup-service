@@ -45,7 +45,7 @@ variable REGISTRY {
 }
 
 variable GO_VERSION {
-  default = "1.26.11"
+  default = "1.26.12"
 }
 
 variable CACHE_FROM {

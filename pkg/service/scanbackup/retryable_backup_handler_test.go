@@ -11,15 +11,17 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/scanbackup/backupexecutor"
 	"github.com/aerospike/backup-go/models"
+	"github.com/aerospike/backup-go/retry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
 
-var retry = models.RetryPolicy{
+var testRetryPolicy = models.RetryPolicy{
 	MaxRetries:  2,
 	BaseTimeout: time.Millisecond,
 	Multiplier:  1,
+	ShouldRetry: retry.Aerospike,
 }
 
 func TestStartRetryableBackup_SuccessfulFirstAttempt(t *testing.T) {
@@ -45,7 +47,7 @@ func TestStartRetryableBackup_SuccessfulFirstAttempt(t *testing.T) {
 		retryCount++
 	}
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: onRetry,
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -87,7 +89,7 @@ func TestStartRetryableBackup_WaitFailsThenSucceeds(t *testing.T) {
 		retryCount++
 	}
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: onRetry,
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -121,7 +123,7 @@ func TestStartRetryableBackup_ContextCancellation(t *testing.T) {
 		return nil
 	}
 
-	handler, startErr := startRetryableBackup(ctx, retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(ctx, testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: func() {},
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -152,7 +154,7 @@ func TestStartRetryableBackup_AllWaitAttemptsFail(t *testing.T) {
 		return nil
 	}
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: func() {},
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -178,7 +180,7 @@ func TestStartRetryableBackup_StartFails(t *testing.T) {
 		return nil
 	}
 
-	handler, err := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, err := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: func() {},
 	}, slog.Default())
 
@@ -213,7 +215,7 @@ func TestStartRetryableBackup_Cancel(t *testing.T) {
 		return nil
 	}
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: func() {},
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -242,7 +244,7 @@ func TestStartRetryableBackup_ReleasesWaitContextOnCompletion(t *testing.T) {
 	})
 	mockHandler.EXPECT().GetStats().Return(models.NewBackupStats()).AnyTimes()
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start:     func(context.Context) (backupexecutor.BackupHandler, error) { return mockHandler, nil },
 		OnSuccess: func(context.Context, *models.BackupStats) error { return nil },
 		OnRetry:   func() {},
@@ -274,7 +276,7 @@ func TestStartRetryableBackup_CancelStopsMetadataRetries(t *testing.T) {
 	firstCall := make(chan struct{})
 	canceled := make(chan struct{})
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: func(context.Context) (backupexecutor.BackupHandler, error) { return mockHandler, nil },
 		OnSuccess: func(context.Context, *models.BackupStats) error {
 			if onSuccessCalls.Add(1) == 1 {
@@ -315,7 +317,7 @@ func TestRetryableBackupHandler_GetStats_GetMetrics(t *testing.T) {
 	}
 	onSuccess := func(_ context.Context, _ *models.BackupStats) error { return nil }
 
-	handler, startErr := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, startErr := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: start, OnSuccess: onSuccess, OnRetry: func() {},
 	}, slog.Default())
 	require.NoError(t, startErr)
@@ -345,7 +347,7 @@ func TestStartRetryableBackup_ReturnsOnceRunning(t *testing.T) {
 		return ctx.Err()
 	})
 
-	handler, err := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, err := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: func(_ context.Context) (backupexecutor.BackupHandler, error) {
 			return mockHandler, nil
 		},
@@ -366,7 +368,7 @@ func TestStartRetryableBackup_AcceptsRunThatFailedAfterStarting(t *testing.T) {
 	mockHandler := backupexecutor.NewMockBackupHandler(ctrl)
 	mockHandler.EXPECT().Wait(gomock.Any()).Return(errors.New("wait failed")).Times(3)
 
-	handler, err := startRetryableBackup(t.Context(), retry, retryableBackupCallbacks{
+	handler, err := startRetryableBackup(t.Context(), testRetryPolicy, retryableBackupCallbacks{
 		Start: func(_ context.Context) (backupexecutor.BackupHandler, error) {
 			return mockHandler, nil
 		},
@@ -383,7 +385,7 @@ func TestStartRetryableBackup_HonorsContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 	defer cancel()
 
-	handler, err := startRetryableBackup(ctx, retry, retryableBackupCallbacks{
+	handler, err := startRetryableBackup(ctx, testRetryPolicy, retryableBackupCallbacks{
 		Start: func(ctx context.Context) (backupexecutor.BackupHandler, error) {
 			<-ctx.Done()
 
