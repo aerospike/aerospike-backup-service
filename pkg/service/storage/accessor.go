@@ -17,3 +17,12 @@ type Accessor interface {
 
 	createWriter(ctx context.Context, storage model.Storage, opts ...options.Opt) (backup.Writer, error)
 }
+
+// withReaderRetryPolicy gives a cloud storage reader [model.StorageRetryPolicy], stopped early on
+// the failures shouldRetry knows to repeat on that storage.
+func withReaderRetryPolicy(shouldRetry func(error) bool) options.Opt {
+	policy := model.StorageRetryPolicy.RetryPolicy
+	policy.ShouldRetry = shouldRetry
+
+	return options.WithRetryPolicy(&policy)
+}

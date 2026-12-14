@@ -57,9 +57,7 @@ func (a *S3StorageAccessor) createReader(
 	if err != nil {
 		return nil, err
 	}
-	policy := model.StorageRetryPolicy.RetryPolicy
-	policy.ShouldRetry = backupretry.S3
-	opts = append(opts, options.WithRetryPolicy(&policy))
+	opts = append(opts, withReaderRetryPolicy(backupretry.S3))
 
 	return s3.NewReader(ctx, client, s3s.Bucket, opts...)
 }

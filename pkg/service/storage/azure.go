@@ -18,6 +18,7 @@ import (
 	"github.com/aerospike/backup-go"
 	azure "github.com/aerospike/backup-go/io/storage/azure/blob"
 	"github.com/aerospike/backup-go/io/storage/options"
+	"github.com/aerospike/backup-go/retry"
 )
 
 type AzureStorageAccessor struct {
@@ -48,6 +49,7 @@ func (a *AzureStorageAccessor) createReader(ctx context.Context, storage model.S
 	if err != nil {
 		return nil, err
 	}
+	opts = append(opts, withReaderRetryPolicy(retry.Azure))
 
 	return azure.NewReader(ctx, client, azures.ContainerName, opts...)
 }
