@@ -76,10 +76,15 @@ func TestMetricsCollector_collectBackupMetrics(t *testing.T) {
 				Full:        &model.RunningJob{Progress: 0.42},
 				Incremental: &model.RunningJob{Progress: 0.75},
 			},
+			"idle": {LastFullJobs: []model.ServerBackupJob{{Namespace: "bar"}}},
 		}
 	}, func() map[model.RestoreState]int { return nil })
 
 	collector.collectBackupMetrics()
+
+	// An idle routine has no in-progress or progress series.
+	assert.Equal(t, 2, testutil.CollectAndCount(backupRunningGauge))
+	assert.Equal(t, 2, testutil.CollectAndCount(backupProgressGauge))
 
 	fullRunning := backupRunningGauge.WithLabelValues("routine-1", string(model.BackupTypeFull))
 	incrRunning := backupRunningGauge.WithLabelValues("routine-1", string(model.BackupTypeIncremental))
