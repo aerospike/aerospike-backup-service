@@ -17,6 +17,7 @@ import (
 	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/io/storage/aws/s3"
 	"github.com/aerospike/backup-go/io/storage/options"
+	backupretry "github.com/aerospike/backup-go/retry"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -57,7 +58,7 @@ func (a *S3StorageAccessor) createReader(
 		return nil, err
 	}
 	policy := model.StorageRetryPolicy.RetryPolicy
-	policy.ShouldRetry = backup.RetryableS3
+	policy.ShouldRetry = backupretry.S3
 	opts = append(opts, options.WithRetryPolicy(&policy))
 
 	return s3.NewReader(ctx, client, s3s.Bucket, opts...)
