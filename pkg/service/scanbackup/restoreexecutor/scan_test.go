@@ -113,6 +113,7 @@ func TestMakeWritePolicy(t *testing.T) {
 				assert.Equal(t, as.EXPECT_GEN_GT, writePolicy.GenerationPolicy)
 				assert.Equal(t, as.UPDATE, writePolicy.RecordExistsAction)
 				assert.Equal(t, model.DefaultSocketTimeout, writePolicy.SocketTimeout)
+				assert.Zero(t, writePolicy.TotalTimeout)
 			},
 		},
 		{

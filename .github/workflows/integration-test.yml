@@ -1,0 +1,124 @@
+name: Integration test
+
+# Runs the integration tests against Aerospike server images in JFrog: the stock nodes start the
+# nightly master build, and the server-side backup suite starts the 8.2.1 release, the first with
+# server-side backup. The images are private: the job pulls them with a
+# JFrog token it gets over OIDC, which GitHub does not grant to pull requests from forks. Those
+# run against the published image, without the server-side backup suite.
+
+on:
+  pull_request:
+    branches:
+      - dev
+      - main
+      - 'v[0-9]+'
+  workflow_dispatch:
+    inputs:
+      aerospike-tag:
+        description: Tag of aerospike-server-enterprise the stock nodes start
+        default: latest
+      server-backup-tag:
+        description: Tag of aerospike-server-enterprise the server-side backup suite starts. Empty is the 8.2.1.0 build.
+        default: ''
+      shards:
+        description: Processes the tests are split over
+        default: '8'
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  IMAGE_REPO: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}/database-docker-dev-local/aerospike-server-enterprise
+  PRIVATE_IMAGES: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+  # The build published as 8.2.1.0: the job's token cannot read the repository of released images.
+  SERVER_BACKUP_TAG: ${{ inputs.server-backup-tag || '8.2.1.0-82_20261210T001415Z' }}
+
+jobs:
+  integration-test:
+    name: Integration test
+    runs-on: ubuntu-latest
+    # A run takes about 6 minutes.
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Cache Go build and modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-integration-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: |
+            go-integration-${{ runner.os }}-
+
+      - name: Login to JFrog
+        if: env.PRIVATE_IMAGES == 'true'
+        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        env:
+          JF_URL: ${{ vars.JF_ARTIFACTORY_URL }}
+          JF_PROJECT: ${{ vars.JF_PROJECT }}
+        with:
+          oidc-provider-name: ${{ vars.JF_OIDC_PROVIDER }}
+          oidc-audience: ${{ vars.JF_OIDC_AUDIENCE }}
+
+      - name: Pick the server images
+        if: env.PRIVATE_IMAGES == 'true'
+        env:
+          REGISTRY: ${{ vars.JF_ARTIFACTORY_REGISTRY_URL }}
+          AEROSPIKE_TAG: ${{ inputs.aerospike-tag || 'latest' }}
+        run: |
+          jf docker login "$REGISTRY"
+
+          {
+            echo "ABS_IT_AEROSPIKE_IMAGE=$IMAGE_REPO:$AEROSPIKE_TAG"
+            echo "ABS_IT_SERVER_IMAGE=$IMAGE_REPO:$SERVER_BACKUP_TAG"
+          } >> "$GITHUB_ENV"
+          {
+            echo "| Suite | Image | Version |"
+            echo "|---|---|---|"
+            for suite in "stock nodes=$IMAGE_REPO:$AEROSPIKE_TAG" "server-side backup=$IMAGE_REPO:$SERVER_BACKUP_TAG"; do
+              image="${suite#*=}"
+              docker pull -q "$image" > /dev/null
+              version=$(docker inspect "$image" --format '{{ index .Config.Labels "org.opencontainers.image.version" }} ({{ index .Config.Labels "org.opencontainers.image.revision" }})')
+              echo "| ${suite%%=*} | \`${image##*/}\` | $version |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write the feature key
+        if: env.PRIVATE_IMAGES == 'true'
+        env:
+          FEATURES_CONF: ${{ secrets.FEATURES_CONF }}
+        run: |
+          printf '%s\n' "$FEATURES_CONF" > "$RUNNER_TEMP/features.conf"
+          echo "ABS_IT_FEATURES_CONF=$RUNNER_TEMP/features.conf" >> "$GITHUB_ENV"
+
+      - name: Integration test
+        # 8 shards leave room for more tests: from 12, the 4-CPU runner slows the server enough
+        # to fail its timing-sensitive tests.
+        run: make test-integration INTEGRATION_SHARDS=${{ inputs.shards || '8' }} INTEGRATION_TIMEOUT=15m
+
+      # The logs hold the server's own log lines, so they are kept a day, and only to read a failure.
+      - name: Upload the shard logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: integration-logs
+          path: build/target/integration/*.log
+          if-no-files-found: ignore
+          retention-days: 1

@@ -38,16 +38,10 @@ type clientAuthState struct {
 }
 
 func (s *clientAuthState) withClientCAs(pool *x509.CertPool) *clientAuthState {
-	if s == nil {
-		return &clientAuthState{clientCAs: pool}
-	}
 	return &clientAuthState{clientCAs: pool, crls: s.crls}
 }
 
 func (s *clientAuthState) withCRLs(crls *crlIndex) *clientAuthState {
-	if s == nil {
-		return &clientAuthState{crls: crls}
-	}
 	return &clientAuthState{clientCAs: s.clientCAs, crls: crls}
 }
 
@@ -87,6 +81,7 @@ func newCertificateProvider(
 		config:   config,
 		resolver: resolver,
 	}
+	reloader.clientAuth.Store(&clientAuthState{})
 	// The unit of serving is a matched tls.Certificate (cert PEM + key), not two
 	// independent files. Reloading a half would handshake with new-cert/old-key
 	// (or the reverse). Either path changing therefore re-reads both key-pair files.
@@ -184,7 +179,7 @@ func (r *certificateReloader) loadClientCAs(_ context.Context) error {
 
 	message := "loaded HTTPS client CA pool"
 	current := r.clientAuth.Load()
-	if current != nil && current.clientCAs != nil {
+	if current.clientCAs != nil {
 		message = "rotated HTTPS client CA pool"
 	}
 	r.clientAuth.Store(current.withClientCAs(pool))
@@ -209,7 +204,7 @@ func (r *certificateReloader) loadCRLs(_ context.Context) error {
 
 	message := "loaded HTTPS client CRL"
 	current := r.clientAuth.Load()
-	if current != nil && current.crls != nil {
+	if current.crls != nil {
 		message = "rotated HTTPS client CRL"
 	}
 	r.clientAuth.Store(current.withCRLs(index))
@@ -231,7 +226,7 @@ func (r *certificateReloader) GetCertificate(*tls.ClientHelloInfo) (*tls.Certifi
 // ClientAuth returns the current immutable client CA pool and revocation verifier.
 func (r *certificateReloader) ClientAuth() (*x509.CertPool, ClientCertificateVerifier, error) {
 	state := r.clientAuth.Load()
-	if state == nil || state.clientCAs == nil {
+	if state.clientCAs == nil {
 		return nil, nil, errors.New("HTTPS client CA pool is not loaded")
 	}
 

@@ -100,9 +100,11 @@ func (s *SecuredClusterSuite) SetupSuite() {
 	s.certs = s.generateClusterCertificates()
 }
 
-// SetupTest does nothing: there is no suite-wide node to truncate, and each test
+// SetupTest prepares nothing: there is no suite-wide node to truncate, and each test
 // truncates the node it starts.
-func (s *SecuredClusterSuite) SetupTest() {}
+func (s *SecuredClusterSuite) SetupTest() {
+	s.skipOtherShards()
+}
 
 // securedNode is one running secured node, with intUser and (for profileMutualTLS)
 // pkiUser provisioned.

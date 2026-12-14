@@ -15,11 +15,8 @@ const (
 
 // Validate checks that the minimum TLS version is supported.
 func (v TLSMinVersion) Validate() error {
-	if _, err := v.ToModel(); err != nil {
-		return errValidationInvalidValue("min-version", v, []string{string(TLSMinVersion12), string(TLSMinVersion13)})
-	}
-
-	return nil
+	_, err := v.ToModel()
+	return err
 }
 
 // ToModel converts the DTO minimum TLS version to the model type.

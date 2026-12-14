@@ -272,27 +272,17 @@ func TestRestoreJobsHolder_GetFilteredJobs(t *testing.T) {
 	})
 }
 
-// A job id the holder does not know is reported as a JobNotFoundError, which the HTTP layer
+// A job id the holder does not know is reported as model.ErrNotFound, which the HTTP layer
 // answers with 404.
 func TestRestoreJobsHolder_UnknownJob(t *testing.T) {
 	t.Parallel()
 	holder := NewRestoreJobsHolder()
 
-	var notFound *JobNotFoundError
-
 	_, err := holder.JobStatus(42)
-	require.ErrorAs(t, err, &notFound)
-	assert.Equal(t, model.RestoreJobID(42), notFound.JobID)
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.ErrorContains(t, err, "42")
 
-	require.ErrorAs(t, holder.CancelRestore(42), &notFound)
-}
-
-func TestJobNotFoundError_Error(t *testing.T) {
-	t.Parallel()
-
-	err := NewJobNotFoundError(model.RestoreJobID(42))
-
-	assert.Equal(t, "restore job with ID 42 not found", err.Error())
+	require.ErrorIs(t, holder.CancelRestore(42), model.ErrNotFound)
 }
 
 func TestSumRestoreRuns(t *testing.T) {
@@ -309,15 +299,18 @@ func TestSumRestoreRuns(t *testing.T) {
 				{
 					Counters: model.RestoreCounters{ReadRecords: 1, InsertedRecords: 1},
 					Metrics:  &models.Metrics{RecordsPerSecond: 10, KilobytesPerSecond: 100},
+					Progress: 0.5,
 				},
 				{
 					Counters: model.RestoreCounters{ReadRecords: 2},
 					Metrics:  &models.Metrics{RecordsPerSecond: 5, KilobytesPerSecond: 50},
+					Progress: 0.25,
 				},
 			},
 			want: model.RestoreRun{
 				Counters: model.RestoreCounters{ReadRecords: 3, InsertedRecords: 1},
 				Metrics:  &models.Metrics{RecordsPerSecond: 15, KilobytesPerSecond: 150},
+				Progress: 0.75,
 			},
 		},
 		{
@@ -347,6 +340,46 @@ func TestSumRestoreRuns(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.want, sumRestoreRuns(handlers))
+		})
+	}
+}
+
+// TestRestoreJob_BuildStatus_Progress checks that a job measures its progress by the record
+// counts when it has a total, and takes the progress its handlers report when it has none.
+func TestRestoreJob_BuildStatus_Progress(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		totalRecords uint64
+		want         float64
+	}{
+		{name: "records read out of the total", totalRecords: 40, want: 0.25},
+		{name: "the handlers' progress when there is no total", want: 0.75},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := NewMockRestoreHandler(gomock.NewController(t))
+			handler.EXPECT().Status().Return(model.RestoreRun{
+				Counters: model.RestoreCounters{ReadRecords: 10},
+				Progress: 0.75,
+			})
+
+			job := &restoreJob{
+				status:       model.RestoreRunning,
+				started:      time.Now().Add(-time.Minute),
+				totalRecords: tt.totalRecords,
+				handlers:     []RestoreHandler{handler},
+			}
+
+			current := job.buildStatus().CurrentRestore
+
+			assert.InDelta(t, tt.want, current.Progress, 1e-9)
+			assert.Equal(t, uint64(10), current.DoneRecords)
+			assert.NotNil(t, current.EstimatedEndTime)
 		})
 	}
 }

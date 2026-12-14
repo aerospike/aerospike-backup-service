@@ -73,7 +73,7 @@ func (m *restoreManager) restoreBackup(
 	jobID model.RestoreJobID,
 	logger *slog.Logger,
 ) error {
-	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
+	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, logger)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package serverbackup
 
 import (
 	"testing"
+	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,7 @@ func TestRestoreValidator(t *testing.T) {
 			mode:    model.RestoreModeStrict,
 			backups: []model.BackupDetails{strict, fuzzy},
 			wantErr: `backup routine/261028T121000-fuzz is fuzzy, and mode "strict" restores strict backups only; ` +
-				`restore it by path in mode "fuzzy"`,
+				`restore it in mode "fuzzy"`,
 		},
 		{
 			// A consistency this version does not know is not strict, as the server treats it.
@@ -48,7 +49,7 @@ func TestRestoreValidator(t *testing.T) {
 				BackupMetadata: model.BackupMetadata{Consistency: "eventual"},
 			}},
 			wantErr: `backup routine/261028T122000-unkn is eventual, and mode "strict" restores strict backups ` +
-				`only; restore it by path in mode "fuzzy"`,
+				`only; restore it in mode "fuzzy"`,
 		},
 	}
 
@@ -72,4 +73,30 @@ func TestRestoreValidator(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRestoreValidator_IncrementalByPath checks that a strict restore by path of an incremental
+// backup is refused, while a fuzzy one, and a strict restore by timestamp of a chain that holds
+// it, pass.
+func TestRestoreValidator_IncrementalByPath(t *testing.T) {
+	t.Parallel()
+
+	full := model.BackupDetails{Key: "routine/261028T120000-full"}
+	incremental := model.BackupDetails{
+		Key:            "routine/261028T121000-incr",
+		BackupMetadata: model.BackupMetadata{From: time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)},
+	}
+	validator := NewRestoreValidator()
+	strict := model.RestorePolicy{Mode: model.RestoreModeStrict}
+	fuzzy := model.RestorePolicy{Mode: model.RestoreModeFuzzy}
+
+	require.NoError(t, validator.ValidatePath(&model.RestoreRequest{Policy: strict}, []model.BackupDetails{full}))
+	require.NoError(t, validator.ValidatePath(&model.RestoreRequest{Policy: fuzzy}, []model.BackupDetails{incremental}))
+	require.NoError(t, validator.ValidateTimestamp(
+		&model.RestoreTimestampRequest{Policy: strict}, []model.BackupDetails{full, incremental}))
+
+	err := validator.ValidatePath(&model.RestoreRequest{Policy: strict}, []model.BackupDetails{incremental})
+
+	require.EqualError(t, err, `backup routine/261028T121000-incr is incremental, and mode "strict" would clear the `+
+		`namespace and load its changes only; restore by timestamp, or restore it in mode "fuzzy"`)
 }

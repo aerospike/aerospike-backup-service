@@ -1,6 +1,7 @@
 package serverbackup
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 )
 
 // retentionManager deletes the server backups a routine's retention policy no longer keeps. It
@@ -106,8 +106,8 @@ func isExpired(policy *model.RetentionPolicy, backup model.BackupDetails, fullTi
 
 	// An incremental backup is of no use without its full backup, so by default the incremental
 	// backups of the kept full backups are kept.
-	count := policy.IncrBackups.Or(policy.FullBackups)
-	if count.Present && count.Value == 0 {
+	count := cmp.Or(policy.IncrBackups, policy.FullBackups)
+	if count != nil && *count == 0 {
 		return true
 	}
 
@@ -118,10 +118,10 @@ func isExpired(policy *model.RetentionPolicy, backup model.BackupDetails, fullTi
 
 // oldestKept returns the earliest of the last count times in fullTimes, which is sorted oldest
 // first. It reports false when the count keeps every full backup.
-func oldestKept(fullTimes []time.Time, count optional.Optional[int]) (time.Time, bool) {
-	if !count.Present || len(fullTimes) <= count.Value {
+func oldestKept(fullTimes []time.Time, count *int) (time.Time, bool) {
+	if count == nil || len(fullTimes) <= *count {
 		return time.Time{}, false
 	}
 
-	return fullTimes[len(fullTimes)-count.Value], true
+	return fullTimes[len(fullTimes)-*count], true
 }

@@ -9,7 +9,7 @@ import (
 
 // A null routine entry ("backup-routines": {"x": null}) is a validation error, not a panic.
 func TestConfigValidate_RejectsNilRoutine(t *testing.T) {
-	c := &Config{BackupRoutines: map[string]*BackupRoutine{"x": nil}}
+	c := &Config{BackupRoutines: map[RoutineName]*BackupRoutine{"x": nil}}
 
 	err := c.Validate()
 	require.Error(t, err)

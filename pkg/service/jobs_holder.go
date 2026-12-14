@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"sync"
@@ -109,8 +108,8 @@ func (j *restoreJob) buildStatus() *model.RestoreJobStatus {
 	defer j.RUnlock()
 
 	run := sumRestoreRuns(j.handlers)
-	runningJob := NewRestoreRunningJob(
-		j.started, j.finished, run.Counters.ReadRecords, j.totalRecords, run.Metrics, j.status)
+	runningJob := NewRestoreRunningJob(j.started, j.finished, run.Counters.ReadRecords, j.totalRecords,
+		restoreProgress(run, j.totalRecords), run.Metrics, j.status)
 
 	return &model.RestoreJobStatus{
 		Status:         j.status,
@@ -120,18 +119,33 @@ func (j *restoreJob) buildStatus() *model.RestoreJobStatus {
 	}
 }
 
-// sumRestoreRuns adds up the counters and the throughput of the runs of a job's handlers.
+// restoreProgress returns how far a job has got, from 0 to 1: the records read out of total, or,
+// for a mode that knows no total, the progress its handlers report.
+func restoreProgress(run model.RestoreRun, total uint64) float64 {
+	if total == 0 {
+		return run.Progress
+	}
+
+	return float64(run.Counters.ReadRecords) / float64(total)
+}
+
+// sumRestoreRuns adds up the counters, the throughput and the progress of the runs of a job's
+// handlers.
 func sumRestoreRuns(handlers []RestoreHandler) model.RestoreRun {
-	var counters model.RestoreCounters
+	var (
+		counters model.RestoreCounters
+		progress float64
+	)
 
 	metrics := make([]*models.Metrics, 0, len(handlers))
 	for _, handler := range handlers {
 		run := handler.Status()
 		counters = counters.Plus(run.Counters)
 		metrics = append(metrics, run.Metrics)
+		progress += run.Progress
 	}
 
-	return model.RestoreRun{Counters: counters, Metrics: models.SumMetrics(metrics...)}
+	return model.RestoreRun{Counters: counters, Metrics: models.SumMetrics(metrics...), Progress: progress}
 }
 
 func (j *restoreJob) getStatus() model.RestoreState {
@@ -147,18 +161,6 @@ func (j *restoreJob) getStatus() model.RestoreState {
 // since canceling a server restore aborts it halfway.
 type RestoreJobsHolder struct {
 	*collections.SafeMap[model.RestoreJobID, *restoreJob]
-}
-
-type JobNotFoundError struct {
-	JobID model.RestoreJobID
-}
-
-func (e *JobNotFoundError) Error() string {
-	return fmt.Sprintf("restore job with ID %d not found", e.JobID)
-}
-
-func NewJobNotFoundError(id model.RestoreJobID) *JobNotFoundError {
-	return &JobNotFoundError{JobID: id}
 }
 
 // ErrRestorePrerequisitesFailed is wrapped by a restore that was refused before it started. The
@@ -279,5 +281,5 @@ func (h *RestoreJobsHolder) getJob(id model.RestoreJobID) (*restoreJob, error) {
 		return job, nil
 	}
 
-	return nil, NewJobNotFoundError(id)
+	return nil, model.NotFound("job", id)
 }

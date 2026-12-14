@@ -146,9 +146,26 @@ docker-buildx:
 test:
 	$(GOTEST) -v ./...
 
+# INTEGRATION_SHARDS splits the integration tests over that many processes run at once, each
+# with its own containers. INTEGRATION_TIMEOUT bounds one process.
+INTEGRATION_SHARDS ?= 1
+INTEGRATION_TIMEOUT ?= 30m
+INTEGRATION_DIR = $(WORKSPACE)/$(TARGET_DIR)/integration
+
 .PHONY: test-integration
 test-integration:
-	$(GOTEST) -tags=integration -count=1 -v -timeout 5m ./test/integration/...
+ifeq ($(INTEGRATION_SHARDS),1)
+	$(GOTEST) -tags=integration -count=1 -v -timeout $(INTEGRATION_TIMEOUT) ./test/integration/...
+else
+	mkdir -p $(INTEGRATION_DIR)
+	$(GOTEST) -c -tags=integration -o $(INTEGRATION_DIR)/integration.test ./test/integration
+	cd test/integration && seq $(INTEGRATION_SHARDS) | xargs -P $(INTEGRATION_SHARDS) -n 1 sh -c '\
+		log=$(INTEGRATION_DIR)/shard-$$1.log; \
+		ABS_IT_SHARD=$$1/$(INTEGRATION_SHARDS) $(INTEGRATION_DIR)/integration.test \
+			-test.v -test.count=1 -test.timeout=$(INTEGRATION_TIMEOUT) > $$log 2>&1 \
+		&& echo "shard $$1: ok" \
+		|| { grep -e "--- FAIL" $$log; echo "shard $$1: FAILED, see $$log"; exit 1; }' sh
+endif
 
 .PHONY: test-cover
 test-cover:

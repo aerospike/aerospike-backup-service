@@ -19,14 +19,7 @@ var backupModes = []BackupMode{BackupModeScan, BackupModeServer}
 
 // Validate checks that the backup mode is supported.
 func (m BackupMode) Validate() error {
-	if m == "" {
-		return nil
-	}
-	if _, ok := canonicalEnum(m, backupModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("backup-mode", m, backupModes)
+	return validateEnum("backup-mode", m, backupModes)
 }
 
 // ToModel converts the DTO backup mode to the model type.

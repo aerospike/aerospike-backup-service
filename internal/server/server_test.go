@@ -243,3 +243,24 @@ func TestRunDetachesShutdownFromTheCanceledContext(t *testing.T) {
 	// A canceled context here would cut every in-flight request off instead of draining it.
 	require.NoError(t, <-handedOver)
 }
+
+func TestListenAddress(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		host string
+		want string
+	}{
+		{host: "0.0.0.0", want: "0.0.0.0:8080"},
+		{host: "localhost", want: "localhost:8080"},
+		{host: "::", want: "[::]:8080"},
+		{host: "2001:db8::1", want: "[2001:db8::1]:8080"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.host, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tt.want, listenAddress(tt.host, 8080))
+		})
+	}
+}

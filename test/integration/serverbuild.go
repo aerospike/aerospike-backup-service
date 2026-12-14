@@ -17,7 +17,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,11 +33,13 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// Environment variables naming the Aerospike server build ServerBuildSuite runs. Server-side
-// backup is not in a published image yet, so the suite runs a locally built asd. Unset, they
-// default to where the server repositories build it under ~/work; the suite skips when the
-// files are not there.
+// Environment variables naming the Aerospike server build ServerBuildSuite runs: a locally built
+// asd, or a server image with server-side backup (8.2.1 or later). Unset, the files default to
+// where the server repositories build them under ~/work; the suite skips when they are not there.
 const (
+	// envServerImage is an image whose asd has server-side backup. Set, the suite starts it in
+	// place of the asd binary.
+	envServerImage = "ABS_IT_SERVER_IMAGE"
 	// envServerBinary is the path of the asd binary, built for Linux on the Docker host's
 	// architecture.
 	envServerBinary = "ABS_IT_ASD_BINARY"
@@ -59,56 +60,73 @@ const (
 	// serverStartTimeout bounds how long asd takes to format its device and serve.
 	serverStartTimeout = time.Minute
 
-	// destinationClusterName is the cluster serverBackupConfig registers to restore into.
-	destinationClusterName = "destinationCluster"
 	// serverNamespace is the namespace backed up and restored, defined in serverConf.
 	serverNamespace = "bar"
 	// otherNamespace is the second namespace serverConf defines.
 	otherNamespace = "baz"
 	// serverJobTimeout bounds how long a server backup or restore job may take.
 	serverJobTimeout = 2 * time.Minute
+	// serverInfoTimeout bounds the tests' info commands, truncates included. The node can take
+	// seconds to answer one that changes SMD, such as a truncate undo right after a backup.
+	serverInfoTimeout = 10 * time.Second
+	// truncatePollInterval is how often emptyNamespace asks whether a truncate, which takes
+	// milliseconds, has ended.
+	truncatePollInterval = 20 * time.Millisecond
+	// straySet holds the record a strict restore must remove.
+	straySet = "stray"
 	// s3Profile names the MinIO credentials in the shared AWS credentials file. The server
-	// takes no keys in its commands: each node reads this profile from its own
+	// takes no keys in its commands: the node reads this profile from its own
 	// ~/.aws/credentials, and ABS reads it from the file SetupTest writes.
 	s3Profile = "abs-minio"
 )
 
-// serverConf is the configuration of every node ServerBuildSuite starts.
+// serverConf is the configuration of the node ServerBuildSuite starts.
 //
 //go:embed testdata/server_backup_aerospike.conf
 var serverConf string
 
-// ServerBuildSuite backs up from one single-node cluster running a locally built server and
-// restores into another, through a MinIO bucket both the nodes and ABS reach. Both clusters
-// and MinIO are started once for the suite.
+// ServerBuildSuite backs up a single-node cluster running a locally built server and restores
+// into the same cluster, through a MinIO bucket both the node and ABS reach. A restore proves
+// itself by what it changes, so a test changes or empties the namespace between the backup and
+// the restore. The cluster and MinIO are started once for the suite.
 type ServerBuildSuite struct {
 	Suite
 
-	// destinationNode is the node of the cluster restores write to.
-	destinationNode dto.SeedNode
-	// destinationClient is connected to destinationNode, for checking restored data.
-	destinationClient *as.Client
+	// node is the container of the cluster's only node.
+	node testcontainers.Container
 	// s3Endpoint is the MinIO endpoint, reachable from this host and from containers.
 	s3Endpoint string
 }
 
-// SetupSuite starts both clusters and MinIO, or skips the suite when the server build is not
+// SetupSuite starts the cluster and MinIO, or skips the suite when the server build is not
 // configured.
 func (s *ServerBuildSuite) SetupSuite() {
-	binary := s.serverBuildFile(envServerBinary,
-		"work/aerospike-server/target/Linux-"+linuxArch[runtime.GOARCH]+"/bin/asd")
 	featuresConf := s.serverBuildFile(envFeaturesConf, "work/aerospike-server-enterprise/etc/features.conf")
+	image, binds := s.serverNodeImage()
 
-	s.seedNode, s.client = s.startServerBuild("source", binary, featuresConf)
-	s.destinationNode, s.destinationClient = s.startServerBuild("destination", binary, featuresConf)
+	s.node, s.seedNode, s.client = s.startServerBuild(image,
+		append(binds, featuresConf+":/etc/aerospike/features.conf:ro"))
 	s.s3Endpoint = s.startSharedMinIO()
 }
 
-// SetupTest ends the backups left running on the source cluster, empties its namespaces and gives
-// ABS the s3Profile credentials. The destination is left as it is: a cold restore clears the
-// namespace itself, and refuses one that holds truncate state, which would filter out the
-// restored records.
+// serverNodeImage returns the image the node starts and the binds it needs: the envServerImage
+// image as it is, or else the local asd binary in the image it was built in.
+func (s *ServerBuildSuite) serverNodeImage() (string, []string) {
+	if image := os.Getenv(envServerImage); image != "" {
+		return image, nil
+	}
+
+	binary := s.serverBuildFile(envServerBinary,
+		"work/aerospike-server/target/Linux-"+linuxArch[runtime.GOARCH]+"/bin/asd")
+
+	return serverBuildImage, []string{binary + ":/usr/bin/asd:ro"}
+}
+
+// SetupTest ends the backups left running, empties the namespaces and gives ABS the s3Profile
+// credentials.
 func (s *ServerBuildSuite) SetupTest() {
+	s.skipOtherShards()
+
 	credentialsFile := filepath.Join(s.T().TempDir(), "credentials")
 	s.Require().NoError(os.WriteFile(credentialsFile, []byte(awsCredentials()), 0o600))
 	s.T().Setenv("AWS_SHARED_CREDENTIALS_FILE", credentialsFile)
@@ -116,25 +134,26 @@ func (s *ServerBuildSuite) SetupTest() {
 	s.abortRunningBackups()
 
 	for _, ns := range []string{serverNamespace, otherNamespace} {
-		s.Require().NoError(s.client.Truncate(nil, ns, "", nil))
+		s.emptyNamespace(ns)
 	}
 }
 
-// abortRunningBackups aborts the backup jobs running on the source cluster and waits for them to
+// abortRunningBackups aborts the backup jobs running on the cluster and waits for them to
 // end. A server backup outlives the ABS that started it, so a test that ends while one runs would
 // leave it running into the next test.
 func (s *ServerBuildSuite) abortRunningBackups() {
 	aborted := make(map[string]bool)
 	ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
 		running := false
-		for id, job := range statusRows(s.info(s.client, "backup-status")) {
-			if serverJobEnded(job["state"]) {
+		for id, job := range statusRows(s.info("backup-status")) {
+			// The server reports a job's finish time once the job has finished on the node.
+			if finish := job["finish_time"]; finish != "" && finish != "-" {
 				continue
 			}
 
 			running = true
 			if !aborted[id] {
-				s.info(s.client, "backup-abort:job-id="+id)
+				s.info("backup-abort:job-id=" + id)
 				aborted[id] = true
 			}
 		}
@@ -142,11 +161,6 @@ func (s *ServerBuildSuite) abortRunningBackups() {
 		return !running
 	})
 	s.Require().True(ok, "backup jobs still running %s after they were aborted", serverJobTimeout)
-}
-
-// serverJobEnded reports whether state is one a server job ends in.
-func serverJobEnded(state string) bool {
-	return slices.Contains([]string{"COMPLETE", "FAILED", "ABORTED"}, state)
 }
 
 // serverBuildFile returns the path in env, or else defaultPath under the home directory. It
@@ -166,15 +180,11 @@ func (s *ServerBuildSuite) serverBuildFile(env, defaultPath string) string {
 	return file
 }
 
-// serverBackupConfig switches ABS to server backup mode, from the source cluster's
-// serverNamespace into a path of the MinIO bucket of the test's own, and registers the
-// destination cluster.
+// serverBackupConfig switches ABS to server backup mode, from the cluster's serverNamespace into
+// a path of the MinIO bucket of the test's own.
 func (s *ServerBuildSuite) serverBackupConfig(c *dto.Config) {
 	c.ServiceConfig.Backup = &dto.BackupCommonConfig{BackupMode: dto.BackupModeServer}
 	c.AerospikeClusters[clusterName].UseServicesAlternate = nil
-	c.AerospikeClusters[destinationClusterName] = &dto.AerospikeCluster{
-		SeedNodes: []dto.SeedNode{s.destinationNode},
-	}
 	c.Storage[storageName] = &dto.Storage{S3Storage: &dto.S3Storage{
 		Bucket:             s3Bucket,
 		S3Region:           s3Region,
@@ -269,18 +279,21 @@ func (s *ServerBuildSuite) assertNoClusterConfiguration(storagePath, key string)
 	s.False(uploaded, "backup %s holds a configuration file", key)
 }
 
-// startServerBuild starts a single-node cluster from the asd binary and feature key file on
-// this host, and connects a client to it.
-func (s *ServerBuildSuite) startServerBuild(name, binary, featuresConf string) (dto.SeedNode, *as.Client) {
+// startServerBuild starts a single-node cluster from image with the host files binds mounts, and
+// connects a client to it. The node's host port is pinned, so that restartServer brings the node
+// back at the same address.
+func (s *ServerBuildSuite) startServerBuild(
+	image string,
+	binds []string,
+) (testcontainers.Container, dto.SeedNode, *as.Client) {
 	ctx := s.T().Context()
+	_, pinPort := s.pinnedHostPort(serverPort)
 
-	node, err := testcontainers.Run(ctx, serverBuildImage,
+	node, err := testcontainers.Run(ctx, image,
 		testcontainers.WithExposedPorts(serverPort),
+		pinPort,
 		testcontainers.WithHostConfigModifier(func(hostConfig *container.HostConfig) {
-			hostConfig.Binds = append(hostConfig.Binds,
-				binary+":/usr/bin/asd:ro",
-				featuresConf+":/etc/aerospike/features.conf:ro",
-			)
+			hostConfig.Binds = append(hostConfig.Binds, binds...)
 		}),
 		testcontainers.WithFiles(
 			testcontainers.ContainerFile{
@@ -302,7 +315,7 @@ func (s *ServerBuildSuite) startServerBuild(name, binary, featuresConf string) (
 			wait.ForLog("service ready").WithStartupTimeout(serverStartTimeout)),
 	)
 	s.Require().NoError(err)
-	s.terminateOnCleanup(node, "aerospike-"+name)
+	s.terminateOnCleanup(node, "aerospike")
 
 	host, err := node.Host(ctx)
 	s.Require().NoError(err)
@@ -313,8 +326,30 @@ func (s *ServerBuildSuite) startServerBuild(name, binary, featuresConf string) (
 	client, err := as.NewClient(host, int(port.Num()))
 	s.Require().NoError(err)
 	s.T().Cleanup(client.Close)
+	client.DefaultInfoPolicy.Timeout = serverInfoTimeout
 
-	return dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
+	return node, dto.SeedNode{HostName: host, Port: dto.Port(port.Num())}, client
+}
+
+// restartServer stops asd and starts it again on the data it had, and waits until the node
+// answers again. The cluster has one node, so this restarts the whole cluster.
+func (s *ServerBuildSuite) restartServer() {
+	ctx := s.T().Context()
+	stopTimeout := serverStartTimeout
+	s.Require().NoError(s.node.Stop(ctx, &stopTimeout))
+	s.Require().NoError(s.node.Start(ctx))
+
+	ok := s.eventually(serverStartTimeout, pollInterval, func() bool {
+		node, err := s.client.Cluster().GetRandomNode()
+		if err != nil {
+			return false
+		}
+
+		_, err = node.RequestInfo(s.client.DefaultInfoPolicy, "build")
+
+		return err == nil
+	})
+	s.Require().True(ok, "the node did not answer %s after its restart", serverStartTimeout)
 }
 
 // waitForFinishedBackup waits until ABS reports the backup of backupType triggered last as
@@ -420,7 +455,7 @@ func (s *ServerBuildSuite) listsActiveServerJob(running *dto.RunningJob) bool {
 	s.Equal(serverNamespace, job.Namespace)
 	s.Equal(running.DoneRecords, job.RecordsBackedUp, "records done are the job's")
 
-	return !serverJobEnded(job.State)
+	return job.FinishTime == nil
 }
 
 func getRunningJob(state dto.RoutineState, backupType model.BackupType) *dto.RunningJob {
@@ -445,67 +480,115 @@ func (s *ServerBuildSuite) assertServerBackupListed(e *env, backupType model.Bac
 	s.Failf("backup not listed", "%s backup %s is not listed", backupType, want.Key)
 }
 
-// restoreIntoDestination restores the backup at key into the destination cluster, strict, via
-// POST /v1/restore/full, and waits for the job to succeed.
-func (s *ServerBuildSuite) restoreIntoDestination(e *env, key string) dto.RestoreJobStatus {
-	return s.restoreIntoDestinationWithPolicy(e, key, dto.BaseRestorePolicy{})
+// backUp runs a backup of backupType of the routine and returns it, once ABS reports it as the
+// routine's last one, which the next incremental backup builds on.
+func (s *ServerBuildSuite) backUp(e *env, backupType model.BackupType) dto.BackupDetails {
+	s.triggerBackup(e, backupType)
+	backup := s.waitForFinishedBackup(e, backupType)
+	s.waitForLastBackup(e, backupType, backup.Created)
+
+	return backup
 }
 
-// restoreIntoDestinationWithPolicy restores the backup at key into the destination cluster with
-// policy, strict, via POST /v1/restore/full, and waits for the job to succeed.
-func (s *ServerBuildSuite) restoreIntoDestinationWithPolicy(
+// setBackupConsistency changes the consistency of the routine's backup policy through the
+// configuration API, so that the routine's next backups are made with it.
+func (s *ServerBuildSuite) setBackupConsistency(e *env, consistency dto.BackupConsistency) {
+	policyURL := e.baseURL + "/v1/config/policies/" + policyName
+
+	status, body := s.do(e, http.MethodGet, policyURL, nil)
+	s.Require().Equal(http.StatusOK, status, "read the policy: %s", body)
+
+	var policy dto.BackupPolicy
+	s.Require().NoError(decoder.Deserialize(&policy, bytes.NewReader(body), decoder.JSON))
+	policy.Consistency = consistency
+
+	updated, err := decoder.Marshal(policy, decoder.JSON, false)
+	s.Require().NoError(err)
+
+	status, body = s.do(e, http.MethodPut, policyURL, updated)
+	s.Require().Equal(http.StatusOK, status, "update the policy: %s", body)
+}
+
+// restoreStrict restores the backup at key in strict mode via POST /v1/restore/full, and waits
+// for the job to succeed.
+func (s *ServerBuildSuite) restoreStrict(e *env, key string) dto.RestoreJobStatus {
+	return s.restoreStrictWithPolicy(e, key, dto.BaseRestorePolicy{})
+}
+
+// restoreStrictWithPolicy is restoreStrict with the options of policy.
+func (s *ServerBuildSuite) restoreStrictWithPolicy(
 	e *env,
 	key string,
 	policy dto.BaseRestorePolicy,
 ) dto.RestoreJobStatus {
 	policy.Mode = dto.RestoreModeStrict
 
-	return s.restoreByPathInto(e, key, destinationClusterName, &dto.RestorePolicy{BaseRestorePolicy: policy})
+	return s.clearing(func() dto.RestoreJobStatus {
+		return s.restoreBackup(e, key, &dto.RestorePolicy{BaseRestorePolicy: policy})
+	})
 }
 
-// restoreByPathInto restores the backup at key into cluster with policy via POST
-// /v1/restore/full, and waits for the job to succeed.
-func (s *ServerBuildSuite) restoreByPathInto(
-	e *env,
-	key, cluster string,
-	policy *dto.RestorePolicy,
-) dto.RestoreJobStatus {
-	return s.restoreWithin(e, e.baseURL+"/v1/restore/full", pathRestoreRequest(key, cluster, policy), serverJobTimeout)
+// clearing runs a strict restore and checks that it cleared the namespace: a record written just
+// before it is gone. A restore that did nothing would leave that record, and the backed-up ones
+// the namespace may still hold.
+func (s *ServerBuildSuite) clearing(restore func() dto.RestoreJobStatus) dto.RestoreJobStatus {
+	s.putRecord(straySet, as.BinMap{ageBin: 0})
+
+	status := restore()
+	s.Nil(s.recordBins(straySet, 0), "the strict restore kept a record the backup does not hold")
+
+	return status
 }
 
-// pathRestoreRequest is a request to restore the backup at key into cluster with policy.
-func pathRestoreRequest(key, cluster string, policy *dto.RestorePolicy) dto.RestoreRequest {
+// fuzzyBackups makes the routine's backups fuzzy, which the server finishes without the strict
+// backup's checkpoint wait. For tests whose subject is not the consistency.
+func fuzzyBackups(c *dto.Config) {
+	c.BackupPolicies[policyName].Consistency = dto.BackupConsistencyFuzzy
+}
+
+// restoreFuzzyIntoEmpty empties the namespace and restores the fuzzy backup at key in fuzzy mode,
+// which keeps the records already there: after it, the namespace holds what the backup does.
+func (s *ServerBuildSuite) restoreFuzzyIntoEmpty(e *env, key string) dto.RestoreJobStatus {
+	s.emptyNamespace(serverNamespace)
+
+	return s.restoreBackup(e, key,
+		&dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeFuzzy}})
+}
+
+// restoreBackup restores the backup at key with policy via POST /v1/restore/full, and waits for
+// the job to succeed.
+func (s *ServerBuildSuite) restoreBackup(e *env, key string, policy *dto.RestorePolicy) dto.RestoreJobStatus {
+	return s.restoreWithin(e, e.baseURL+"/v1/restore/full", pathRestoreRequest(key, policy), serverJobTimeout)
+}
+
+// pathRestoreRequest is a request to restore the backup at key with policy.
+func pathRestoreRequest(key string, policy *dto.RestorePolicy) dto.RestoreRequest {
 	request := defaultRestoreRequest(key)
-	request.DestinationClusterConfig.Name = cluster
 	request.Policy = policy
 
 	return request
 }
 
-// restoreIntoDestinationByTimestamp restores the routine's backups up to timestamp into the
-// destination cluster, strict, via POST /v1/restore/timestamp, and waits for the job to succeed.
-func (s *ServerBuildSuite) restoreIntoDestinationByTimestamp(e *env, timestamp time.Time) dto.RestoreJobStatus {
-	return s.restoreByTimestampInto(e, timestamp, destinationClusterName, dto.RestoreModeStrict)
+// restoreStrictToTime restores the routine's backups up to timestamp in strict mode via POST
+// /v1/restore/timestamp, and waits for the job to succeed.
+func (s *ServerBuildSuite) restoreStrictToTime(e *env, timestamp time.Time) dto.RestoreJobStatus {
+	return s.clearing(func() dto.RestoreJobStatus {
+		return s.restoreToTime(e, timestamp, dto.RestoreModeStrict)
+	})
 }
 
-// restoreByTimestampInto restores the routine's backups up to timestamp into cluster with mode
-// via POST /v1/restore/timestamp, and waits for the job to succeed.
-func (s *ServerBuildSuite) restoreByTimestampInto(
-	e *env,
-	timestamp time.Time,
-	cluster string,
-	mode dto.RestoreMode,
-) dto.RestoreJobStatus {
-	return s.restoreWithin(e, e.baseURL+"/v1/restore/timestamp", timestampRestoreRequest(timestamp, cluster, mode),
+// restoreToTime restores the routine's backups up to timestamp with mode via POST
+// /v1/restore/timestamp, and waits for the job to succeed.
+func (s *ServerBuildSuite) restoreToTime(e *env, timestamp time.Time, mode dto.RestoreMode) dto.RestoreJobStatus {
+	return s.restoreWithin(e, e.baseURL+"/v1/restore/timestamp", timestampRestoreRequest(timestamp, mode),
 		serverJobTimeout)
 }
 
-// timestampRestoreRequest is a request to restore the routine's backups up to timestamp into
-// cluster with mode.
-func timestampRestoreRequest(timestamp time.Time, cluster string, mode dto.RestoreMode) dto.RestoreTimestampRequest {
+// timestampRestoreRequest is a request to restore the routine's backups up to timestamp with mode.
+func timestampRestoreRequest(timestamp time.Time, mode dto.RestoreMode) dto.RestoreTimestampRequest {
 	return dto.RestoreTimestampRequest{
 		DestinationClusterConfig: dto.DestinationClusterConfig{
-			Name: cluster,
+			Name: clusterName,
 		},
 		Policy:  &dto.TimestampRestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{Mode: mode}},
 		Time:    timestamp.UnixMilli(),
@@ -514,19 +597,19 @@ func timestampRestoreRequest(timestamp time.Time, cluster string, mode dto.Resto
 }
 
 // putRecord writes bins under key 0 into set of serverNamespace.
-func (s *ServerBuildSuite) putRecord(client *as.Client, set string, bins as.BinMap) {
+func (s *ServerBuildSuite) putRecord(set string, bins as.BinMap) {
 	asKey, err := as.NewKey(serverNamespace, set, 0)
 	s.Require().NoError(err)
-	s.Require().NoError(client.Put(as.NewWritePolicy(0, 0), asKey, bins))
+	s.Require().NoError(s.client.Put(as.NewWritePolicy(0, 0), asKey, bins))
 }
 
 // recordBins returns the bins of the record under key in set of serverNamespace, or nil when
 // there is none.
-func (s *ServerBuildSuite) recordBins(client *as.Client, set string, key int) as.BinMap {
+func (s *ServerBuildSuite) recordBins(set string, key int) as.BinMap {
 	asKey, err := as.NewKey(serverNamespace, set, key)
 	s.Require().NoError(err)
 
-	record, err := client.Get(nil, asKey)
+	record, err := s.client.Get(nil, asKey)
 	if errors.Is(err, as.ErrKeyNotFound) {
 		return nil
 	}
@@ -535,35 +618,63 @@ func (s *ServerBuildSuite) recordBins(client *as.Client, set string, key int) as
 	return record.Bins
 }
 
-// emptyNamespace deletes every record of ns. Unlike a truncate it leaves no truncate state, for
-// which the server refuses a cold restore into ns.
-func (s *ServerBuildSuite) emptyNamespace(client *as.Client, ns string) {
-	recordset, err := client.ScanAll(nil, ns, "")
-	s.Require().NoError(err)
-
-	for result := range recordset.Results() {
-		s.Require().NoError(result.Err)
-
-		_, err := client.Delete(nil, result.Record.Key)
-		s.Require().NoError(err)
+// recordAges returns the age of the record under each of the keys 0 to keys-1 in setName of
+// serverNamespace, by key. A key without a record is left out.
+func (s *ServerBuildSuite) recordAges(keys int) map[int]int {
+	ages := make(map[int]int)
+	for key := range keys {
+		if bins := s.recordBins(setName, key); bins != nil {
+			ages[key], _ = bins[ageBin].(int)
+		}
 	}
+
+	return ages
 }
 
-// info sends an info command to a node of the cluster client is connected to.
-func (s *ServerBuildSuite) info(client *as.Client, command string) string {
-	node, err := client.Cluster().GetRandomNode()
+// deleteDurably deletes the record under key in setName of serverNamespace and leaves a
+// tombstone, which a strict backup holds as a delete.
+func (s *ServerBuildSuite) deleteDurably(key int) {
+	asKey, err := as.NewKey(serverNamespace, setName, key)
 	s.Require().NoError(err)
 
-	response, err := node.RequestInfo(as.NewInfoPolicy(), command)
+	policy := as.NewWritePolicy(0, 0)
+	policy.DurableDelete = true
+
+	_, err = s.client.Delete(policy, asKey)
+	s.Require().NoError(err)
+}
+
+// emptyNamespace removes every record and tombstone of ns with a truncate, and then the truncate
+// state, for which the server refuses a strict restore into ns. The undo waits for the truncate
+// to end: sent earlier, it would cut the truncate short.
+func (s *ServerBuildSuite) emptyNamespace(ns string) {
+	s.Require().NoError(s.client.Truncate(nil, ns, "", nil))
+
+	ok := s.eventually(serverJobTimeout, truncatePollInterval, func() bool {
+		stats := ";" + s.info("namespace/"+ns) + ";"
+
+		return strings.Contains(stats, ";truncating=false;") &&
+			strings.Contains(stats, ";objects=0;") && strings.Contains(stats, ";tombstones=0;")
+	})
+	s.Require().True(ok, "namespace %s is not empty %s after a truncate", ns, serverJobTimeout)
+	s.Require().Equal("ok", s.info("truncate-namespace-undo:namespace="+ns))
+}
+
+// info sends an info command to the node.
+func (s *ServerBuildSuite) info(command string) string {
+	node, err := s.client.Cluster().GetRandomNode()
+	s.Require().NoError(err)
+
+	response, err := node.RequestInfo(s.client.DefaultInfoPolicy, command)
 	s.Require().NoError(err)
 
 	return response[command]
 }
 
-// backupJobFields returns the fields of the backup-status row of the server backup jobID on
-// the source cluster, which keeps finished jobs.
+// backupJobFields returns the fields of the backup-status row of the server backup jobID. The
+// node keeps finished jobs.
 func (s *ServerBuildSuite) backupJobFields(jobID string) map[string]string {
-	rows := statusRows(s.info(s.client, "backup-status:job-id="+jobID))
+	rows := statusRows(s.info("backup-status:job-id=" + jobID))
 	s.Require().Len(rows, 1, "backup-status of job %s", jobID)
 
 	return rows[jobID]
@@ -577,27 +688,26 @@ func jobIDOf(key string) string {
 	return jobID
 }
 
-// restoreJobIDs returns the ids of the restore jobs the destination cluster knows, finished
-// ones included.
+// restoreJobIDs returns the ids of the restore jobs the node knows, finished ones included.
 func (s *ServerBuildSuite) restoreJobIDs() map[string]bool {
 	ids := make(map[string]bool)
-	for id := range statusRows(s.info(s.destinationClient, "restore-status")) {
+	for id := range statusRows(s.info("restore-status")) {
 		ids[id] = true
 	}
 
 	return ids
 }
 
-// newRestoreJobFields returns the fields of the one restore-status row of the destination
-// cluster whose job is not in before: the job of the restore run since before was read.
+// newRestoreJobFields returns the fields of the one restore-status row whose job is not in
+// before: the job of the restore run since before was read.
 func (s *ServerBuildSuite) newRestoreJobFields(before map[string]bool) map[string]string {
 	var found []map[string]string
-	for id, fields := range statusRows(s.info(s.destinationClient, "restore-status")) {
+	for id, fields := range statusRows(s.info("restore-status")) {
 		if !before[id] {
 			found = append(found, fields)
 		}
 	}
-	s.Require().Len(found, 1, "new restore jobs on the destination cluster")
+	s.Require().Len(found, 1, "new restore jobs")
 
 	return found[0]
 }
@@ -623,10 +733,9 @@ func statusRows(response string) map[string]map[string]string {
 	return rows
 }
 
-// destinationIndexes returns the info response describing the secondary indexes of
-// serverNamespace on the destination cluster.
-func (s *ServerBuildSuite) destinationIndexes() string {
-	return s.info(s.destinationClient, "sindex-list:ns="+serverNamespace)
+// indexes returns the info response describing the secondary indexes of serverNamespace.
+func (s *ServerBuildSuite) indexes() string {
+	return s.info("sindex-list:ns=" + serverNamespace)
 }
 
 // assertServerBackupDetails checks the fields a full server backup of serverNamespace reports
@@ -662,7 +771,7 @@ func awsCredentials() string {
 }
 
 // startSharedMinIO starts MinIO and returns its endpoint on this host's LAN address. The
-// Aerospike nodes upload to it from inside Docker and ABS lists it from the host, and both
+// Aerospike node uploads to it from inside Docker and ABS lists it from the host, and both
 // share the one endpoint in the storage configuration, so neither localhost nor
 // host.docker.internal works for both.
 func (s *ServerBuildSuite) startSharedMinIO() string {

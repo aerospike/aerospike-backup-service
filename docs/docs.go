@@ -1910,9 +1910,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "conn-timeout": {
-                    "description": "The connection timeout in milliseconds.",
+                    "description": "The initial connection timeout in milliseconds; must be positive.",
                     "type": "integer",
                     "default": 30000,
+                    "minimum": 1,
                     "example": 5000
                 },
                 "credentials": {
@@ -1932,6 +1933,7 @@ const docTemplate = `{
                 "max-parallel-scans": {
                     "description": "Specifies the maximum number of parallel scans allowed across the cluster.\nThis property helps reduce the load on the cluster and is shared among all backups using the cluster.\nDefault: unlimited.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 100
                 },
@@ -1941,6 +1943,7 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "seed-nodes": {
@@ -2151,7 +2154,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "consistency": {
-                    "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy, and only on its own. A server-side backup\nwithout it is strict.",
+                    "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy.",
                     "type": "string",
                     "enum": [
                         "strict",
@@ -2284,7 +2287,7 @@ const docTemplate = `{
                     "x-nullable": true
                 },
                 "consistency": {
-                    "description": "How consistent the backup must be. When it is not set, the server makes a strict backup.\n* strict: every record as of one point in time. The backup fails on any error, and takes\n  about 40 seconds or longer, even for a small namespace.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.\nA fuzzy backup restores only in restore mode fuzzy, and only on its own, so a restore by\ntimestamp that needs any other backup with it fails.",
+                    "description": "How consistent the backup must be. When it is not set, the server makes a strict backup.\n* strict: every record as of one point in time. The backup fails on any error, and takes\n  about 40 seconds or longer, even for a small namespace.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.",
                     "enum": [
                         "strict",
                         "best-effort",
@@ -2386,7 +2389,8 @@ const docTemplate = `{
                 "sealed": {
                     "description": "Sealed determines whether backup should include keys updated during the backup process.\nWhen true, the backup contains only records that last modified before backup started.\nWhen false (default), records updated during backup might be included in the backup, but it's not guaranteed.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "socket-timeout": {
                     "description": "Socket timeout in milliseconds. If this value is 0, it is set to total-timeout.\nIf both are 0, there is no socket idle time limit.",
@@ -3077,7 +3081,7 @@ const docTemplate = `{
                     "example": 10
                 },
                 "skipped-records": {
-                    "description": "The number of records dropped because they didn't contain any of the\nselected bins or didn't belong to any of the selected sets.",
+                    "description": "The number of records dropped because they didn't contain any of the\nselected bins, didn't belong to any of the selected sets or didn't match the filter\nexpression.",
                     "type": "integer",
                     "format": "int64",
                     "example": 4
@@ -3140,6 +3144,12 @@ const docTemplate = `{
             "description": "RestorePolicy represents a policy for the restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
@@ -3197,6 +3207,19 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
+                },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
@@ -3204,8 +3227,17 @@ const docTemplate = `{
                     "x-backup-mode": "scan",
                     "example": 32
                 },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
+                },
                 "mode": {
-                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
+                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
                     "enum": [
                         "strict",
                         "fuzzy"
@@ -3802,9 +3834,10 @@ const docTemplate = `{
                     "example": 8080
                 },
                 "timeout": {
-                    "description": "Timeout in milliseconds.",
+                    "description": "Timeout in milliseconds; must be positive.",
                     "type": "integer",
-                    "default": 1000
+                    "default": 1000,
+                    "minimum": 1
                 }
             }
         },
@@ -3850,10 +3883,24 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 1048576
                 },
+                "consistency": {
+                    "description": "The consistency the backup achieved: strict, or fuzzy for a base scan only. Reported once\nthe backup commits.",
+                    "type": "string",
+                    "enum": [
+                        "strict",
+                        "fuzzy"
+                    ],
+                    "example": "strict"
+                },
                 "error-reason": {
                     "description": "Why the job failed or was aborted, as the server reports it.",
                     "type": "string",
                     "example": "S3 PUT failed: 403 Forbidden"
+                },
+                "fallback-reason": {
+                    "description": "Why a best-effort backup fell back to fuzzy, as the server reports it.",
+                    "type": "string",
+                    "example": "node bb9020011ac4202 failed"
                 },
                 "finish-time": {
                     "description": "The time the job finished.",
@@ -3897,7 +3944,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -3953,7 +4000,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -4246,6 +4293,12 @@ const docTemplate = `{
             "description": "TimestampRestorePolicy represents a policy for the point-in-time restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
@@ -4294,6 +4347,19 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
+                },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
@@ -4301,8 +4367,17 @@ const docTemplate = `{
                     "x-backup-mode": "scan",
                     "example": 32
                 },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
+                },
                 "mode": {
-                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
+                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
                     "enum": [
                         "strict",
                         "fuzzy"

@@ -38,7 +38,7 @@ func (s *Suite) assertBackupRestore(client *as.Client, customize ...func(*dto.Co
 
 	s.Require().NoError(client.Truncate(nil, namespace, "", nil))
 	status := s.restoreByPath(e, defaultRestoreRequest(backup.Key))
-	s.Equal(uint64(len(ages)), status.InsertedRecords)
+	s.Equal(uint64(len(ages)), status.InsertedRecords, "restore status: %+v", status)
 
 	s.assertRecordsRestoredWith(client, ages)
 }

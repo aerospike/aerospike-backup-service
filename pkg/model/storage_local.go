@@ -1,6 +1,10 @@
 package model
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
+)
 
 // Storage represents the configuration for a backup storage details.
 // This interface is implemented by all specific storage types.
@@ -45,9 +49,5 @@ func (s *LocalStorage) String() string {
 }
 
 func (s *LocalStorage) GetPartSizeOrDefault() int {
-	if s.MinPartSize != nil {
-		return *s.MinPartSize
-	}
-
-	return DefaultPartSize
+	return ptr.ValueOr(s.MinPartSize, DefaultPartSize)
 }

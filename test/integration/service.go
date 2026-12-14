@@ -138,7 +138,7 @@ func (s *Suite) baseConfig() *dto.Config {
 				},
 			},
 		},
-		BackupRoutines: map[string]*dto.BackupRoutine{
+		BackupRoutines: map[dto.RoutineName]*dto.BackupRoutine{
 			routineName: {
 				BackupPolicy:  policyName,
 				SourceCluster: clusterName,

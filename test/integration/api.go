@@ -221,22 +221,35 @@ func cancelRestore(t *testing.T, e *env, jobID int64) {
 func (s *Suite) waitForRestore(e *env, jobID int64, timeout time.Duration) dto.RestoreJobStatus {
 	job := s.waitForRestoreEnd(e, jobID, timeout)
 	s.Require().Equal(dto.RestoreSuccess, job.Status, "restore job failed with error: %s", job.Error)
+	s.Equal(uint(100), job.CurrentRestore.PercentageDone, "a restore that succeeded is not 100%% done")
 
 	return job
 }
 
 // waitForRestoreEnd polls the job for up to timeout until it stops running, whatever its outcome.
+// While the job runs its progress must not fall, and stays capped at 99%.
 func (s *Suite) waitForRestoreEnd(e *env, jobID int64, timeout time.Duration) dto.RestoreJobStatus {
 	url := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
 
-	var job dto.RestoreJobStatus
+	var (
+		job        dto.RestoreJobStatus
+		percentage uint
+	)
 
 	ok := s.eventually(timeout, pollInterval, func() bool {
 		status, body := s.do(e, http.MethodGet, url, nil)
 		s.Require().Equal(http.StatusOK, status, "restore status: %s", body)
 		s.Require().NoError(decoder.Deserialize(&job, bytes.NewReader(body), decoder.JSON))
 
-		return job.Status != dto.RestoreRunning
+		if job.Status != dto.RestoreRunning {
+			return true
+		}
+
+		s.GreaterOrEqual(job.CurrentRestore.PercentageDone, percentage, "restore progress fell")
+		s.LessOrEqual(job.CurrentRestore.PercentageDone, uint(99), "restore progress passed the cap")
+		percentage = job.CurrentRestore.PercentageDone
+
+		return false
 	})
 	s.Require().True(ok, "restore job %d was still running after %s", jobID, timeout)
 

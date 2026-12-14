@@ -2,6 +2,8 @@ package decoder
 
 import (
 	"log/slog"
+	"maps"
+	"slices"
 
 	_ "github.com/aerospike/aerospike-backup-service/v3/docs" // need to ensure swagger is initialized before.
 	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
@@ -37,13 +39,5 @@ func flattenDistinct(fields map[string][]string) []string {
 			unique[v] = struct{}{}
 		}
 	}
-	return keys(unique)
-}
-
-func keys(m map[string]struct{}) []string {
-	k := make([]string, 0, len(m))
-	for key := range m {
-		k = append(k, key)
-	}
-	return k
+	return slices.Sorted(maps.Keys(unique))
 }

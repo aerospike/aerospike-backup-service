@@ -51,7 +51,7 @@ func (m *restoreManager) restoreToTime(
 
 	service.LogChainGaps(chains, logger)
 
-	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, nil, logger)
+	client, err := m.clientManager.GetClient(ctx, &request.DestinationCluster, logger)
 	if err != nil {
 		return fmt.Errorf("failed to get client for cluster %s: %w",
 			request.DestinationCluster.Label(), err)

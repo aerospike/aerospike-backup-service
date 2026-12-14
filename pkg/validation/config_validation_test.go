@@ -88,7 +88,7 @@ func TestValidateRestoreTimestampRequest(t *testing.T) {
 	}
 
 	// need to add a dummy routine to the config
-	config.BackupRoutines = map[string]*dto.BackupRoutine{
+	config.BackupRoutines = map[dto.RoutineName]*dto.BackupRoutine{
 		"routine1": {
 			Storage:       "storage1",
 			SourceCluster: "cluster1",

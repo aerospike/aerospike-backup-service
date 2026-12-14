@@ -129,20 +129,16 @@ func TestStartControllerRelease_TracksReservationCountByToken(t *testing.T) {
 		backupType:  model.BackupTypeIncremental,
 	}
 	require.Equal(t, 2, impl.activeReservations[key])
-	require.Len(t, impl.tokenToReservation, 2)
 
 	releaseOne()
 	require.Equal(t, 1, impl.activeReservations[key])
-	require.Len(t, impl.tokenToReservation, 1)
 
-	releaseOne() // idempotent second release for same token
+	releaseOne() // a second call releases nothing
 	require.Equal(t, 1, impl.activeReservations[key])
-	require.Len(t, impl.tokenToReservation, 1)
 
 	releaseTwo()
 	_, ok := impl.activeReservations[key]
 	require.False(t, ok)
-	require.Empty(t, impl.tokenToReservation)
 }
 
 func TestStartController_HasBackupRunning(t *testing.T) {

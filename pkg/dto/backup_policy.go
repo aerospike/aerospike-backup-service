@@ -1,11 +1,11 @@
 package dto
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 )
 
 // BackupPolicy represents a scheduled backup policy.
@@ -64,7 +64,7 @@ type BackupPolicy struct {
 	// Sealed determines whether backup should include keys updated during the backup process.
 	// When true, the backup contains only records that last modified before backup started.
 	// When false (default), records updated during backup might be included in the backup, but it's not guaranteed.
-	Sealed *bool `yaml:"sealed,omitempty" json:"sealed,omitempty" default:"false"`
+	Sealed *bool `yaml:"sealed,omitempty" json:"sealed,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 	// If set to true, base-64 encoding is not applied to BLOBs (Bytes, HLL, RawMap, RawList), resulting in smaller backup files.
 	Compact *bool `yaml:"compact,omitempty" json:"compact,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 	// Allows incremental backups to run concurrently.
@@ -84,8 +84,6 @@ type BackupPolicy struct {
 	// * best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan
 	//   is complete on every node.
 	// * fuzzy: the base scan only, each record as of when it was read.
-	// A fuzzy backup restores only in restore mode fuzzy, and only on its own, so a restore by
-	// timestamp that needs any other backup with it fails.
 	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,best-effort,fuzzy" example:"strict" extensions:"x-nullable,x-backup-mode=server"`
 }
 
@@ -94,37 +92,22 @@ func (p *BackupPolicy) Validate() error {
 	if p == nil {
 		return nil
 	}
-	if p.Parallel != nil && *p.Parallel <= 0 {
-		return errValidationNonPositive("parallel", *p.Parallel)
-	}
-	if p.ParallelWrite != nil && *p.ParallelWrite <= 0 {
-		return errValidationNonPositive("parallel-write", *p.ParallelWrite)
-	}
-	if p.SocketTimeout != nil && *p.SocketTimeout < 0 {
-		return errValidationNegative("socket-timeout", *p.SocketTimeout)
-	}
-	if p.SocketTimeout != nil && *p.SocketTimeout > maxTimeout {
-		return errValidationExceed("socket-timeout", *p.SocketTimeout, maxTimeout)
-	}
-	if p.TotalTimeout != nil && *p.TotalTimeout < 0 {
-		return errValidationNegative("total-timeout", *p.TotalTimeout)
-	}
-	if p.TotalTimeout != nil && *p.TotalTimeout > maxTimeout {
-		return errValidationExceed("total-timeout", *p.TotalTimeout, maxTimeout)
+	if err := errors.Join(
+		validatePositive("parallel", p.Parallel),
+		validatePositive("parallel-write", p.ParallelWrite),
+		validateNonNegative("socket-timeout", p.SocketTimeout),
+		validateAtMost("socket-timeout", p.SocketTimeout, maxTimeout),
+		validateNonNegative("total-timeout", p.TotalTimeout),
+		validateAtMost("total-timeout", p.TotalTimeout, maxTimeout),
+		validateNonNegative("bandwidth", p.Bandwidth),
+		validateNonNegative("records-per-second", p.RecordsPerSecond),
+		validateNonNegative("file-limit", p.FileLimit),
+		validateNonNegative("max-concurrent-nodes", p.MaxConcurrentNodes),
+	); err != nil {
+		return err
 	}
 	if err := p.RetryPolicy.Validate(); err != nil {
 		return fmt.Errorf("retryPolicy validation failed: %w", err)
-	}
-
-	if err := validateBandwidth(p.Bandwidth); err != nil {
-		return err
-	}
-
-	if p.RecordsPerSecond != nil && *p.RecordsPerSecond < 0 {
-		return errValidationNegative("records-per-second", *p.RecordsPerSecond)
-	}
-	if p.FileLimit != nil && *p.FileLimit < 0 {
-		return errValidationNegative("file-limit", *p.FileLimit)
 	}
 	if err := p.RetentionPolicy.Validate(); err != nil {
 		return fmt.Errorf("invalid retention policy: %w", err)
@@ -139,10 +122,6 @@ func (p *BackupPolicy) Validate() error {
 		return err
 	}
 
-	if p.MaxConcurrentNodes != nil && *p.MaxConcurrentNodes < 0 {
-		return errValidationNegative("max-concurrent-nodes", *p.MaxConcurrentNodes)
-	}
-
 	return p.Consistency.Validate()
 }
 
@@ -155,21 +134,6 @@ func ValidateBackupPolicyParallelism(policy *model.BackupPolicy, cluster *model.
 	if cluster.MaxParallelScans != nil && policy.Parallel != nil && *cluster.MaxParallelScans < *policy.Parallel {
 		return fmt.Errorf("backup policy parallelism %d exceeds cluster max parallelism %d",
 			*policy.Parallel, *cluster.MaxParallelScans)
-	}
-
-	return nil
-}
-
-func validateBandwidth(bandwidth *int64) error {
-	if bandwidth == nil {
-		return nil
-	}
-
-	if *bandwidth < 0 {
-		return errValidationNegative(
-			"bandwidth",
-			*bandwidth,
-		)
 	}
 
 	return nil
@@ -300,8 +264,8 @@ func (rp *RetentionPolicy) toModel() *model.RetentionPolicy {
 	}
 
 	return &model.RetentionPolicy{
-		FullBackups: optional.FromPtr(rp.FullBackups),
-		IncrBackups: optional.FromPtr(rp.IncrBackups),
+		FullBackups: rp.FullBackups,
+		IncrBackups: rp.IncrBackups,
 	}
 }
 
@@ -311,7 +275,7 @@ func newRetentionPolicyFromModel(m *model.RetentionPolicy) *RetentionPolicy {
 	}
 
 	return &RetentionPolicy{
-		FullBackups: m.FullBackups.ToPtr(),
-		IncrBackups: m.IncrBackups.ToPtr(),
+		FullBackups: m.FullBackups,
+		IncrBackups: m.IncrBackups,
 	}
 }

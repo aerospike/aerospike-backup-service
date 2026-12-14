@@ -328,7 +328,7 @@ func TestRetryableBackupHandler_GetStats_GetMetrics(t *testing.T) {
 func TestRetryableBackupHandler_GetStats_GetMetrics_BeforeStart(t *testing.T) {
 	t.Parallel()
 
-	h := &retryableBackupHandler{}
+	h := newRetryableBackupHandler(func() {})
 	assert.Nil(t, h.GetStats())
 	assert.Nil(t, h.GetMetrics())
 }
@@ -421,13 +421,10 @@ func TestRetryableBackupHandler_WaitStarted(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := &retryableBackupHandler{
-				started: make(chan struct{}),
-				done:    make(chan struct{}),
-				err:     tt.runErr,
-			}
+			h := newRetryableBackupHandler(func() {})
+			h.err = tt.runErr
 			if tt.started {
-				close(h.started)
+				h.markStarted()
 			}
 			if tt.done {
 				close(h.done)

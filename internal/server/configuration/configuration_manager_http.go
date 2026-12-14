@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -33,22 +34,34 @@ func (h *httpConfigurationManager) Read(ctx context.Context) (*model.Config, err
 		return nil, errors.New("configuration URL is missing")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.configURL, nil)
+	body, err := fetchHTTP(ctx, h.client, h.configURL)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+
+	return readConfig(body)
+}
+
+// fetchHTTP GETs url and returns the response body, which the caller closes.
+func fetchHTTP(ctx context.Context, client *http.Client, url string) (io.ReadCloser, error) {
+	// #nosec G107
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
 	}
 
-	resp, err := h.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute HTTP request: %w", err)
 	}
 
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
 		return nil, fmt.Errorf("unexpected HTTP status code: %d", resp.StatusCode)
 	}
 
-	return readConfig(resp.Body)
+	return resp.Body, nil
 }
 
 // WriteConfiguration is unsupported for httpConfigurationManager.

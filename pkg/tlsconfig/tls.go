@@ -208,17 +208,8 @@ func parseProtocols(protocols string) (minVersion, maxVersion uint16, err error)
 		if !ok {
 			return 0, 0, fmt.Errorf("unsupported TLS protocol: %s", vStr)
 		}
-		if version < minVersion {
-			minVersion = version
-		}
-		if version > maxVersion {
-			maxVersion = version
-		}
-	}
-
-	// If only one version is specified, it serves as both minVersion and maxVersion.
-	if len(versionStrs) == 1 {
-		maxVersion = minVersion
+		minVersion = min(minVersion, version)
+		maxVersion = max(maxVersion, version)
 	}
 
 	return minVersion, maxVersion, nil

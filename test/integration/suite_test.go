@@ -38,6 +38,11 @@ type ServerBackupSuite struct {
 // TestMain pulls every image up front, in parallel, before the suites run one
 // after another.
 func TestMain(m *testing.M) {
+	if err := useShardFromEnv(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	if err := pullImages(context.Background()); err != nil {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

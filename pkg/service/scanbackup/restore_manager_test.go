@@ -135,7 +135,7 @@ func TestRestoreFailsWithClientError(t *testing.T) {
 
 	clientErr := errors.New("connection error")
 	env.mockClientManager.EXPECT().
-		GetClient(gomock.Any(), cluster, nil, gomock.Any()).
+		GetClient(gomock.Any(), cluster, gomock.Any()).
 		Return(nil, clientErr)
 
 	// Execute the restore

@@ -142,14 +142,17 @@ func validateEntityName(field, name string) error {
 	return errValidationInvalidName(field, name, checkPathSegment(name))
 }
 
-// validateRoutineName checks that a routine's name is a single path segment that an Aerospike
-// info command can carry: server-side backup sends the routine's folder in its commands.
-func validateRoutineName(name string) error {
-	if err := validateEntityName("routine name", name); err != nil {
+// RoutineName is the name of a backup routine in the DTO layer. It is also the folder the
+// routine's backups are written to, and server-side backup sends that folder in its info commands.
+type RoutineName string
+
+// Validate checks that the routine name is valid.
+func (n RoutineName) Validate() error {
+	if err := validateEntityName("routine name", string(n)); err != nil {
 		return err
 	}
 
-	return validateInfoValue("routine name", name)
+	return validateInfoValue("routine name", string(n))
 }
 
 // infoSeparators are the characters an Aerospike info command cannot carry in a value. Server-side

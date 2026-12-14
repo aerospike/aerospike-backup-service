@@ -10,11 +10,8 @@ import (
 func TestNewNameValidator(t *testing.T) {
 	t.Parallel()
 
-	assert.Nil(t, newNameValidator(""))
-
-	v := newNameValidator(".asb")
-	require.NotNil(t, v)
-	assert.Equal(t, ".asb", v.filter)
+	assert.Equal(t, ".asb", newNameValidator(".asb").filter)
+	require.NoError(t, newNameValidator("").Run("backup/data.asb"))
 }
 
 func TestNameValidator_Run(t *testing.T) {
@@ -26,7 +23,6 @@ func TestNameValidator_Run(t *testing.T) {
 		path    string
 		wantErr bool
 	}{
-		{name: "nil validator allows everything", v: nil, path: "backup/data.asb", wantErr: false},
 		{name: "empty filter allows everything", v: &nameValidator{filter: ""}, path: "backup/data.asb", wantErr: false},
 		{name: "matching suffix", v: &nameValidator{filter: ".asb"}, path: "backup/data.asb", wantErr: false},
 		{name: "non-matching suffix", v: &nameValidator{filter: ".asb"}, path: "backup/data.txt", wantErr: true},

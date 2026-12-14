@@ -16,8 +16,8 @@ type AerospikeCluster struct {
 	ClusterLabel string `yaml:"label,omitempty" json:"label,omitempty" example:"testCluster" extensions:"x-nullable"`
 	// The seed nodes details.
 	SeedNodes []SeedNode `yaml:"seed-nodes,omitempty" json:"seed-nodes,omitempty" validate:"required"`
-	// The connection timeout in milliseconds.
-	ConnTimeout *int64 `yaml:"conn-timeout,omitempty" json:"conn-timeout,omitempty" example:"5000" default:"30000"`
+	// The initial connection timeout in milliseconds; must be positive.
+	ConnTimeout *int64 `yaml:"conn-timeout,omitempty" json:"conn-timeout,omitempty" example:"5000" default:"30000" minimum:"1"`
 	// Whether should use "services-alternate" instead of "services" in info request during cluster tending.
 	UseServicesAlternate *bool `yaml:"use-services-alternate,omitempty" json:"use-services-alternate,omitempty" default:"false"`
 	// The authentication details to the Aerospike cluster.
@@ -27,12 +27,12 @@ type AerospikeCluster struct {
 	// Specifies the maximum number of parallel scans allowed across the cluster.
 	// This property helps reduce the load on the cluster and is shared among all backups using the cluster.
 	// Default: unlimited.
-	MaxParallelScans *int `yaml:"max-parallel-scans,omitempty" json:"max-parallel-scans,omitempty" example:"100" extensions:"x-nullable"`
+	MaxParallelScans *int `yaml:"max-parallel-scans,omitempty" json:"max-parallel-scans,omitempty" example:"100" extensions:"x-nullable,x-backup-mode=scan"`
 	// The list of acceptable racks in order of preference.
 	// Nodes in prefer-racks[0] are chosen first.
 	// If a node is not found in prefer-racks[0], then nodes in prefer-racks[1] are searched, and so on.
 	// Mutually exclusive with the routine's rack-list, node-list and partition-list properties.
-	PreferRacks []int `yaml:"prefer-racks,omitempty" json:"prefer-racks,omitempty" extensions:"x-nullable"`
+	PreferRacks []int `yaml:"prefer-racks,omitempty" json:"prefer-racks,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
 }
 
 // Validate validates the Aerospike cluster entity.
@@ -81,11 +81,11 @@ func (a *AerospikeCluster) Validate() error {
 		}
 	}
 
-	if a.MaxParallelScans != nil && *a.MaxParallelScans < 1 {
-		return errValidationNonPositive("max-parallel-scans", *a.MaxParallelScans)
+	if err := validatePositive("conn-timeout", a.ConnTimeout); err != nil {
+		return err
 	}
 
-	return nil
+	return validatePositive("max-parallel-scans", a.MaxParallelScans)
 }
 
 // validateSeedNodesTLSConsistency ensures that if any seed node has TLS configuration,

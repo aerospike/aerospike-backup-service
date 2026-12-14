@@ -59,7 +59,7 @@ func (r *routineRunner) Run(
 		return nil, err
 	}
 
-	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, nil, logger)
+	client, err := r.clientManager.GetClient(ctx, routine.SourceCluster, logger)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get backup client: %w", err)
 	}
@@ -222,12 +222,9 @@ func (j *backupJob) poll(ctx context.Context) (*infomodels.ResponseBackupState, 
 	settled := func(status *infomodels.ResponseBackupState) (bool, error) {
 		j.record(status)
 
-		switch status.State {
-		case infomodels.BackupStateComplete, infomodels.BackupStateFailed, infomodels.BackupStateAborted:
-			return true, nil
-		default:
-			return false, nil
-		}
+		// The state is the job's outcome only once the job has finished on every node: a node
+		// that failed is aborted next, and one that completed may still fail its final flush.
+		return !status.FinishTime.IsZero(), nil
 	}
 
 	return pollJob(ctx, j.logger, backupJobKind, j.jobID, fetch, settled)
@@ -378,7 +375,7 @@ func (o *backupOperation) Status() *model.BackupRun {
 	defer o.mu.Unlock()
 
 	var done float64
-	var metrics models.Metrics
+	running := []*models.Metrics{{}} // with no job running the throughput is zero, not absent
 	jobs := make([]model.ServerBackupJob, 0, len(o.namespaces))
 	for _, ns := range o.namespaces {
 		if ns.job != nil {
@@ -391,14 +388,13 @@ func (o *backupOperation) Status() *model.BackupRun {
 		}
 
 		done += ns.progressPct / 100
-		metrics.RecordsPerSecond += ns.metrics.RecordsPerSecond
-		metrics.KilobytesPerSecond += ns.metrics.KilobytesPerSecond
+		running = append(running, &ns.metrics)
 	}
 
 	return &model.BackupRun{
 		StartTime: o.startTime,
 		Progress:  done / float64(len(o.namespaces)),
-		Server:    &model.ServerProgress{Jobs: jobs, Metrics: &metrics},
+		Server:    &model.ServerProgress{Jobs: jobs, Metrics: models.SumMetrics(running...)},
 	}
 }
 
@@ -429,6 +425,8 @@ func newServerBackupJob(status *infomodels.ResponseBackupState) model.ServerBack
 		RecordsBackedUp:   status.RecsBackedUp,
 		BytesBackedUp:     status.BytesBackedUp,
 		RecordsReadFailed: status.RecsReadFailed,
+		Consistency:       model.BackupConsistency(status.AchievedConsistency),
+		FallbackReason:    status.FallbackReason,
 	}
 }
 

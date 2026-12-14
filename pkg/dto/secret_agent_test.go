@@ -109,7 +109,7 @@ func TestInvalidTimeout(t *testing.T) {
 
 	err := agent.validate()
 	require.Error(t, err)
-	assert.EqualError(t, err, errValidationNegative("timeout", -100).Error())
+	assert.EqualError(t, err, errValidationNonPositive("timeout", -100).Error())
 }
 
 func TestSecretAgentTLSFilesAreNotReadDuringValidation(t *testing.T) {
