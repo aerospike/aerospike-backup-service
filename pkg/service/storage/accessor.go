@@ -6,6 +6,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/io/storage/options"
+	"github.com/aerospike/backup-go/models"
 )
 
 // Accessor opens backup-go readers and writers for one kind of storage backend
@@ -18,11 +19,11 @@ type Accessor interface {
 	createWriter(ctx context.Context, storage model.Storage, opts ...options.Opt) (backup.Writer, error)
 }
 
-// withReaderRetryPolicy gives a cloud storage reader [model.StorageRetryPolicy], stopped early on
-// the failures shouldRetry knows to repeat on that storage.
+// withReaderRetryPolicy gives a cloud storage reader backup-go's default retry policy, judged by
+// shouldRetry. It covers only reads of an open stream: the SDK client retries each request itself.
 func withReaderRetryPolicy(shouldRetry func(error) bool) options.Opt {
-	policy := model.StorageRetryPolicy.RetryPolicy
+	policy := models.NewDefaultRetryPolicy()
 	policy.ShouldRetry = shouldRetry
 
-	return options.WithRetryPolicy(&policy)
+	return options.WithRetryPolicy(policy)
 }
