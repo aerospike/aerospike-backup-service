@@ -67,8 +67,8 @@ Use these queries in Grafana panels or the Prometheus expression browser to moni
 
 The `aerospike_backup_service_server_backup_*` gauges have one series per namespace of a routine's full and
 incremental backup. They show the running backup's server jobs, then keep the values of the finished backup until the
-next backup of that type starts. The values are kept in memory, so after a restart a series is absent until the next
-backup's server job reports.
+next backup of that type starts, also while the routine is disabled or has no schedule. The values are kept in memory,
+so after a restart a series is absent until the next backup's server job reports.
 
 **Example Prometheus Alert**
 
