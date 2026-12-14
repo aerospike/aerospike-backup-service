@@ -130,8 +130,8 @@ func (s *ServerBackupSuite) TestServerBackupLimits() {
 // TestServerRestoreOptions restores one backup several times, each with one restore policy
 // option, and checks its effect: tps and parallel become the server job's restore-rps and number
 // of worker threads, extra-ttl moves a restored record's expiry out by that much, and set-list
-// restores only the sets it names: two of the backup's three. Each strict restore clears the
-// namespace first.
+// restores only the sets it names, two of the backup's three. filter-exp restores only the
+// records it matches, in either mode. Each strict restore clears the namespace first.
 func (s *ServerBackupSuite) TestServerRestoreOptions() {
 	const (
 		ttl      = time.Hour
@@ -184,13 +184,36 @@ func (s *ServerBackupSuite) TestServerRestoreOptions() {
 		s.NotNil(s.recordBins(setName, 0), setName+" record not restored")
 		s.Nil(s.recordBins("setB", 0), "setB record restored")
 	})
+
+	// age > 1 leaves out the record of setName.
+	ageFilter, err := as.ExpGreater(as.ExpIntBin(ageBin), as.ExpIntVal(1)).Base64()
+	s.Require().NoError(err)
+	assertFiltered := func(status dto.RestoreJobStatus) {
+		s.Nil(s.recordBins(setName, 0), setName+" record restored")
+		s.NotNil(s.recordBins("setA", 0), "setA record not restored")
+		s.NotNil(s.recordBins("setB", 0), "setB record not restored")
+		s.GreaterOrEqual(status.SkippedRecords, uint64(1), "the filtered-out record is not counted as skipped")
+	}
+
+	s.Run("filter_exp_strict", func() {
+		assertFiltered(s.restoreStrictWithPolicy(e, backup.Key, dto.BaseRestorePolicy{FilterExpression: ageFilter}))
+	})
+
+	s.Run("filter_exp_fuzzy", func() {
+		s.emptyNamespace(serverNamespace)
+
+		assertFiltered(s.restoreBackup(e, backup.Key, &dto.RestorePolicy{BaseRestorePolicy: dto.BaseRestorePolicy{
+			Mode: dto.RestoreModeFuzzy, FilterExpression: ageFilter,
+		}}))
+	})
 }
 
-// TestServerRestoreCancel cancels a strict restore through POST /v1/restore/cancel while the
-// server hydrates the namespace, and checks that ABS aborts the job and opens the namespace to
-// clients again. The restore is throttled to keep it running until the cancel.
+// TestServerRestoreCancel cancels a strict restore through POST /v1/restore/cancel and checks that
+// ABS opens the namespace to clients again: while the server hydrates the namespace, and after a
+// restart of the cluster, which the job does not survive.
 func (s *ServerBackupSuite) TestServerRestoreCancel() {
-	const records = 50
+	// At the 5 records a second of the restore, enough to outlast a restart of the node.
+	const records = 300
 
 	ages := make([]int, records)
 	for i := range ages {
@@ -205,8 +228,58 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	// Later tests restore into the namespace: open it, whatever this test leaves behind.
 	s.T().Cleanup(func() { s.info("restore-open:namespace=" + serverNamespace) })
 
+	key, err := as.NewKey(serverNamespace, setName, records)
+	s.Require().NoError(err)
+
+	cancel := func(jobID int64) {
+		status, body := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/restore/cancel/%d", e.baseURL, jobID), nil)
+		s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)
+
+		job := s.waitForRestoreEnd(e, jobID, serverJobTimeout)
+		s.Equal(dto.RestoreCanceled, job.Status)
+		s.NotContains(job.Error, "failed to open namespace", "the canceled restore left the namespace closed")
+		s.NoError(s.client.Put(nil, key, as.BinMap{ageBin: 0}), "the namespace is not open to clients")
+	}
+
+	s.Run("while_restoring", func() {
+		jobID := s.startSlowStrictRestore(e, backup.Key)
+
+		statusURL := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
+		ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
+			var job dto.RestoreJobStatus
+			_, body := s.do(e, http.MethodGet, statusURL, nil)
+			s.Require().NoError(decoder.Deserialize(&job, bytes.NewReader(body), decoder.JSON))
+			s.Require().Equal(dto.RestoreRunning, job.Status, "the restore ended before it reported progress")
+
+			return job.CurrentRestore.PercentageDone > 0 && job.CurrentRestore.EstimatedEndTime != nil
+		})
+		s.Require().True(ok, "the running restore reported no progress")
+
+		cancel(jobID)
+	})
+
+	s.Run("after_restart", func() {
+		jobID := s.startSlowStrictRestore(e, backup.Key)
+
+		s.restartServer()
+
+		// The node keeps finished jobs in memory, so after the restart it knows this job only.
+		rows := statusRows(s.info("restore-status"))
+		s.Require().Len(rows, 1, "restore jobs after the restart")
+		for _, fields := range rows {
+			s.Equal("ACTIVE", fields["state"])
+			s.Equal("true", fields["placeholder"], "the node resumed the job")
+		}
+
+		cancel(jobID)
+	})
+}
+
+// startSlowStrictRestore starts a strict restore of the backup at key, throttled to keep it
+// running, and returns its job once the server hydrates the namespace.
+func (s *ServerBackupSuite) startSlowStrictRestore(e *env, key string) int64 {
 	before := s.restoreJobIDs()
-	request := pathRestoreRequest(backup.Key, &dto.RestorePolicy{
+	request := pathRestoreRequest(key, &dto.RestorePolicy{
 		BaseRestorePolicy: dto.BaseRestorePolicy{Mode: dto.RestoreModeStrict, Tps: new(5)},
 	})
 	jobID := s.startRestore(e, e.baseURL+"/v1/restore/full", request)
@@ -223,27 +296,7 @@ func (s *ServerBackupSuite) TestServerRestoreCancel() {
 	s.Require().True(ok, "the server never started restoring: restore-status %s",
 		s.info("restore-status"))
 
-	statusURL := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
-	ok = s.eventually(serverJobTimeout, pollInterval, func() bool {
-		var job dto.RestoreJobStatus
-		_, body := s.do(e, http.MethodGet, statusURL, nil)
-		s.Require().NoError(decoder.Deserialize(&job, bytes.NewReader(body), decoder.JSON))
-		s.Require().Equal(dto.RestoreRunning, job.Status, "the restore ended before it reported progress")
-
-		return job.CurrentRestore.PercentageDone > 0 && job.CurrentRestore.EstimatedEndTime != nil
-	})
-	s.Require().True(ok, "the running restore reported no progress")
-
-	status, body := s.do(e, http.MethodPost, fmt.Sprintf("%s/v1/restore/cancel/%d", e.baseURL, jobID), nil)
-	s.Require().Equal(http.StatusAccepted, status, "cancel: %s", body)
-
-	job := s.waitForRestoreEnd(e, jobID, serverJobTimeout)
-	s.Equal(dto.RestoreCanceled, job.Status)
-	s.NotContains(job.Error, "failed to open namespace", "the canceled restore left the namespace closed")
-
-	key, err := as.NewKey(serverNamespace, setName, records)
-	s.Require().NoError(err)
-	s.NoError(s.client.Put(nil, key, as.BinMap{ageBin: 0}), "the namespace is not open to clients")
+	return jobID
 }
 
 // TestServerMultipleNamespaces backs up a routine of two namespaces, a full and an incremental

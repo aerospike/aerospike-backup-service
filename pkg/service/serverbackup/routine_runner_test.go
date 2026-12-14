@@ -606,6 +606,18 @@ func TestBackupJob_Wait_RecordsServerJob(t *testing.T) {
 			},
 		},
 		{
+			name: "best-effort fall-back",
+			final: &infomodels.ResponseBackupState{
+				JobID: fullID, Namespace: "test", State: infomodels.BackupStateComplete,
+				AchievedConsistency: infomodels.ConsistencyFuzzy, FallbackReason: "node bb9 failed",
+				FinishTime: jobFinish,
+			},
+			wantJob: model.ServerBackupJob{
+				JobID: fullID, Namespace: "test", State: "COMPLETE",
+				Consistency: model.BackupConsistencyFuzzy, FallbackReason: "node bb9 failed", FinishTime: &jobFinish,
+			},
+		},
+		{
 			name: "failed",
 			// A job that fails before it starts has no start time.
 			final: &infomodels.ResponseBackupState{

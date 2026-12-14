@@ -34,6 +34,11 @@ type ServerBackupJob struct {
 	// The number of records the server could not read. When it is above zero the backup lacks
 	// those records, even if the job's state is COMPLETE.
 	RecordsReadFailed uint64 `json:"records-read-failed" example:"0"`
+	// The consistency the backup achieved: strict, or fuzzy for a base scan only. Reported once
+	// the backup commits.
+	Consistency string `json:"consistency,omitempty" enums:"strict,fuzzy" example:"strict"`
+	// Why a best-effort backup fell back to fuzzy, as the server reports it.
+	FallbackReason string `json:"fallback-reason,omitempty" example:"node bb9020011ac4202 failed"`
 }
 
 func newServerBackupJobsFromModel(jobs []model.ServerBackupJob) []ServerBackupJob {
@@ -50,6 +55,8 @@ func newServerBackupJobsFromModel(jobs []model.ServerBackupJob) []ServerBackupJo
 			RecordsBackedUp:   job.RecordsBackedUp,
 			BytesBackedUp:     job.BytesBackedUp,
 			RecordsReadFailed: job.RecordsReadFailed,
+			Consistency:       string(job.Consistency),
+			FallbackReason:    job.FallbackReason,
 		})
 	}
 
