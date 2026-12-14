@@ -16,7 +16,8 @@ type RestoreJobStatus struct {
 	// The number of records dropped because they were expired.
 	ExpiredRecords uint64 `yaml:"expired-records" json:"expired-records" format:"int64" example:"2"`
 	// The number of records dropped because they didn't contain any of the
-	// selected bins or didn't belong to any of the selected sets.
+	// selected bins, didn't belong to any of the selected sets or didn't match the filter
+	// expression.
 	SkippedRecords uint64 `yaml:"skipped-records" json:"skipped-records" format:"int64" example:"4"`
 	// The number of records ignored because of a record-level permanent error while restoring.
 	IgnoredRecords uint64 `yaml:"ignored-records" json:"ignored-records" format:"int64" example:"12"`

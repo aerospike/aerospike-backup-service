@@ -472,6 +472,25 @@ func TestBackupRoutine_Validate_FilterExpressionWithMultipleSets(t *testing.T) {
 	assert.Contains(t, err.Error(), "filter-exp cannot be used when backing up multiple sets")
 }
 
+func TestBackupRoutine_FilterExpressionWhitespace(t *testing.T) {
+	r := &BackupRoutine{
+		SourceCluster:    "cluster1",
+		Storage:          "storage1",
+		IntervalCron:     "0 0 * * * *",
+		Namespaces:       &[]NamespaceName{"ns1"},
+		FilterExpression: " k1EDpHRl\r\nc3Q= \n",
+	}
+	require.NoError(t, r.Validate())
+
+	m, err := r.ToModel(&model.BackupConfig{
+		AerospikeClusters: map[string]*model.AerospikeCluster{"cluster1": {}},
+		Storage:           map[string]model.Storage{"storage1": &model.LocalStorage{}},
+	}, "r", model.NewServiceLocation("", nil))
+
+	require.NoError(t, err)
+	assert.Equal(t, "k1EDpHRlc3Q=", m.FilterExpression)
+}
+
 func TestBackupRoutine_Validate_Cron(t *testing.T) {
 	tests := []struct {
 		name      string

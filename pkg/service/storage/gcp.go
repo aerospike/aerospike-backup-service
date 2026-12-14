@@ -16,6 +16,7 @@ import (
 	"github.com/aerospike/backup-go"
 	gcp "github.com/aerospike/backup-go/io/storage/gcp/storage"
 	"github.com/aerospike/backup-go/io/storage/options"
+	"github.com/aerospike/backup-go/retry"
 	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
@@ -70,6 +71,7 @@ func (a *GcpStorageAccessor) createReader(
 	if err != nil {
 		return nil, fmt.Errorf("reader failed to create GCP client: %w", err)
 	}
+	opts = append(opts, withReaderRetryPolicy(retry.GCP))
 
 	return gcp.NewReader(ctx, client, gcps.BucketName, opts...)
 }

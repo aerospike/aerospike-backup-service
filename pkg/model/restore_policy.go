@@ -39,6 +39,8 @@ type RestorePolicy struct {
 	SetList []string
 	// The bins to restore (optional, an empty list implies restoring all bins).
 	BinList []string
+	// FilterExpression is the base64 encoded filter expression of a server restore.
+	FilterExpression string
 	// Replace records. This controls how records from the backup overwrite existing records in
 	// the namespace. By default, restoring a record from a backup only replaces the bins
 	// contained in the backup; all other bins of an existing record remain untouched.

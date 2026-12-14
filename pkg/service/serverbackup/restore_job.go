@@ -13,6 +13,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 	"github.com/aerospike/backup-go"
+	"github.com/aerospike/backup-go/models"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 )
@@ -41,6 +42,7 @@ func startRestore(
 	common, err := withStorage(infomodels.RequestCommon{
 		Namespace: namespace,
 		SetList:   strings.Join(policy.SetList, ","),
+		FilterExp: policy.FilterExpression,
 		NoIndexes: policy.NoIndexes,
 		NoUDFs:    policy.NoUdfs,
 	}, first.Storage, folder)
@@ -101,6 +103,8 @@ type restoreJob struct {
 	skippedRecords  atomic.Uint64
 	fresherRecords  atomic.Uint64
 	ignoredRecords  atomic.Uint64
+	// The rate of applied records the server last reported for the job, 0 once the job has ended.
+	recsPerSec atomic.Uint64
 
 	// Guards progress, which Status reads while Wait polls.
 	mu sync.Mutex
@@ -116,6 +120,7 @@ var _ service.RestoreHandler = (*restoreJob)(nil)
 // the number it wrote, durable deletes included. SkippedRecords is the number it read but did not
 // write for any reason but a newer live record, which FresherRecords counts. IgnoredRecords is the
 // number whose write failed and which the server tolerated because of ignore-record-error.
+// Metrics holds the rate of applied records only: the server reports no byte rate for a restore.
 // Progress is the job's share of the whole restore, scaled by how far the job has got.
 func (j *restoreJob) Status() model.RestoreRun {
 	j.mu.Lock()
@@ -129,11 +134,12 @@ func (j *restoreJob) Status() model.RestoreRun {
 			FresherRecords:  j.fresherRecords.Load(),
 			IgnoredRecords:  j.ignoredRecords.Load(),
 		},
+		Metrics:  &models.Metrics{RecordsPerSecond: j.recsPerSec.Load()},
 		Progress: j.weight * j.progress,
 	}
 }
 
-// storeCounts keeps the record counts and the progress of status. Every node reads every change
+// storeCounts keeps the record counts, the rate and the progress of status. Every node reads every change
 // segment and filters out the records of the partitions it does not own, so those are left out:
 // each record counts once, on the node that owns it. A fuzzy restore also filters out the records whose live
 // generation is not lower than the backup copy's: those are fresher, not skipped. Failed records
@@ -147,6 +153,7 @@ func (j *restoreJob) storeCounts(status *infomodels.ResponseRestoreState) {
 	if status.IgnoreRecordError {
 		j.ignoredRecords.Store(status.Failed)
 	}
+	j.recsPerSec.Store(status.RecsPerSec)
 }
 
 // raiseProgress records that the job has got as far as done, from 0 to 1. A lower value is
@@ -170,6 +177,8 @@ func (j *restoreJob) Wait(ctx context.Context) error {
 
 		return j.advance(ctx, status)
 	})
+	// The server keeps reporting the last rate of an ended job, and nothing updates it from here on.
+	j.recsPerSec.Store(0)
 	if err == nil {
 		// The server's percentage may stay below 100 for a job that is complete.
 		j.raiseProgress(1)
@@ -232,7 +241,8 @@ func (j *restoreJob) releaseNamespace(ctx context.Context) error {
 	}
 
 	if err := j.openNamespace(ctx); err != nil {
-		return fmt.Errorf("failed to open namespace %s after server restore %s: %w", j.namespace, j.serverJobID, err)
+		return fmt.Errorf("failed to open namespace %s after server restore %s, if it stays closed open it with "+
+			"the info command 'restore-open:namespace=%s': %w", j.namespace, j.serverJobID, j.namespace, err)
 	}
 
 	return nil
@@ -246,51 +256,48 @@ func (j *restoreJob) abort(ctx context.Context) error {
 	return nil
 }
 
-// openNamespace sends restore-open once the job has ended, then waits until the namespace is
-// open. The server applies an abort and an open asynchronously. A node that finishes aborting
-// after restore-open closes the namespace again, so the job must have ended on every node first.
+// openNamespace sends restore-open and waits until the job has ended and the namespace is open on
+// every node: up to cleanupTimeout for each. A node that is still stopping opens once it has stopped.
 func (j *restoreJob) openNamespace(ctx context.Context) error {
-	if err := j.pollUntil(ctx, "end", (*infomodels.ResponseRestoreState).IsFinished); err != nil {
-		return err
-	}
-
 	if err := j.infoClient.OpenRestore(ctx, j.namespace); err != nil {
 		return err
 	}
 
-	open := func(status *infomodels.ResponseRestoreState) bool {
-		return status.NsState == infomodels.NamespaceStateNone
-	}
-
-	return j.pollUntil(ctx, "open the namespace", open)
-}
-
-// pollUntil polls the job for at most cleanupTimeout, until done accepts its status. step says
-// what the job is waited to do, as the error words it: "end", "open the namespace".
-func (j *restoreJob) pollUntil(
-	ctx context.Context,
-	step string,
-	done func(*infomodels.ResponseRestoreState) bool,
-) error {
-	ctx, cancel := context.WithTimeout(ctx, cleanupTimeout)
+	pollCtx, cancel := context.WithTimeout(ctx, 2*cleanupTimeout)
 	defer cancel()
 
-	_, err := j.poll(ctx, func(status *infomodels.ResponseRestoreState) (bool, error) { return done(status), nil })
+	_, err := j.poll(pollCtx, func(status *infomodels.ResponseRestoreState) (bool, error) {
+		// The merged namespace state is also NONE while some node is still READY.
+		return status.IsFinished() && status.NsState == infomodels.NamespaceStateNone, nil
+	})
 	if err != nil {
-		return fmt.Errorf("the job did not %s: %w", step, err)
+		return fmt.Errorf("the namespace is not open on every node: %w", err)
 	}
 
 	return nil
 }
 
+// errNotResumed stands in for the status of a job that a restarted node reports as active without
+// running it: the node resumes only once the cluster confirms the job.
+var errNotResumed = errors.New("a node that restarted has not resumed the job")
+
 // poll polls the job until settled reports that the wait is over, and returns the last status, as
-// pollJob does.
+// pollJob does. A job that is not resumed counts as having no status.
 func (j *restoreJob) poll(
 	ctx context.Context,
 	settled func(*infomodels.ResponseRestoreState) (bool, error),
 ) (*infomodels.ResponseRestoreState, error) {
 	fetch := func(ctx context.Context) (*infomodels.ResponseRestoreState, error) {
-		return j.infoClient.GetRestoreStatus(ctx, j.namespace, j.serverJobID)
+		status, err := j.infoClient.GetRestoreStatus(ctx, j.namespace, j.serverJobID)
+		if err != nil {
+			return nil, err
+		}
+
+		if status.Placeholder && status.State == infomodels.RestoreStateActive {
+			return nil, errNotResumed
+		}
+
+		return status, nil
 	}
 
 	return pollJob(ctx, j.logger, restoreJobKind, j.serverJobID, fetch, settled)

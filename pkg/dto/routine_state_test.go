@@ -76,13 +76,19 @@ func TestNewRunningJobFromModel_ServerJobs(t *testing.T) {
 	running := NewRunningJobFromModel(&model.RunningJob{
 		StartTime: start,
 		ServerJobs: []model.ServerBackupJob{
-			{JobID: "job-bar", Namespace: "bar", State: "COMPLETE", RecordsBackedUp: 10},
+			{
+				JobID: "job-bar", Namespace: "bar", State: "COMPLETE", RecordsBackedUp: 10,
+				Consistency: model.BackupConsistencyFuzzy, FallbackReason: "node bb9 failed",
+			},
 			{JobID: "job-baz", Namespace: "baz", State: "BASE_SCAN_ACTIVE", StartTime: &start, RecordsBackedUp: 3},
 		},
 	})
 
 	assert.Equal(t, []ServerBackupJob{
-		{JobID: "job-bar", Namespace: "bar", State: "COMPLETE", RecordsBackedUp: 10},
+		{
+			JobID: "job-bar", Namespace: "bar", State: "COMPLETE", RecordsBackedUp: 10,
+			Consistency: "fuzzy", FallbackReason: "node bb9 failed",
+		},
 		{JobID: "job-baz", Namespace: "baz", State: "BASE_SCAN_ACTIVE", StartTime: &start, RecordsBackedUp: 3},
 	}, running.ServerJobs)
 	assert.Empty(t, NewRunningJobFromModel(&model.RunningJob{StartTime: start}).ServerJobs)

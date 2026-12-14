@@ -10,6 +10,7 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
+	"github.com/aerospike/backup-go/models"
 	"github.com/aerospike/backup-go/pkg/asinfo"
 	infomodels "github.com/aerospike/backup-go/pkg/asinfo/models"
 	"github.com/stretchr/testify/assert"
@@ -141,6 +142,25 @@ func TestStartRestore_SkipsIndexesAndUDFs(t *testing.T) {
 	policy := fuzzyPolicy
 	policy.NoIndexes = new(true)
 	policy.NoUdfs = new(true)
+
+	startAndWait(t, infoClient, policy, chainBackup(fullID))
+}
+
+func TestStartRestore_FilterExpression(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().StartRestore(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, request *infomodels.RequestRestore) (string, error) {
+			assert.Equal(t, "kwOTUQKjYWdlGQ==", request.FilterExp)
+
+			return restoreJobID, nil
+		})
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", restoreJobID).Return(completeStatus, nil)
+
+	policy := strictPolicy
+	policy.FilterExpression = "kwOTUQKjYWdlGQ=="
 
 	startAndWait(t, infoClient, policy, chainBackup(fullID))
 }
@@ -437,6 +457,52 @@ func TestRestoreJob_ProgressDoesNotFall(t *testing.T) {
 	assert.InDelta(t, 0.6, job.Status().Progress, 1e-9)
 }
 
+// TestRestoreJob_RecordsPerSecond checks that the job reports the server's rate of applied records.
+func TestRestoreJob_RecordsPerSecond(t *testing.T) {
+	t.Parallel()
+
+	job := newTestRestoreJob(nil, model.RestoreModeFuzzy)
+	job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 300})
+
+	assert.Equal(t, &models.Metrics{RecordsPerSecond: 300}, job.Status().Metrics)
+}
+
+// TestRestoreJob_Wait_CompleteJobHasNoRate checks that a complete job reports no rate, though the
+// server keeps reporting its last one.
+func TestRestoreJob_Wait_CompleteJobHasNoRate(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
+		State: infomodels.RestoreStateComplete, NsState: infomodels.NamespaceStateNone, RecsPerSec: 300,
+	}, nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	require.NoError(t, job.Wait(t.Context()))
+
+	assert.Equal(t, &models.Metrics{}, job.Status().Metrics)
+}
+
+// TestRestoreJob_Wait_ReleasedJobHasNoRate checks that a job Wait gives up on while it runs
+// reports no rate once Wait has released it.
+func TestRestoreJob_Wait_ReleasedJobHasNoRate(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	infoClient := aerospike.NewMockInfoGetter(ctrl)
+	infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(nil)
+
+	job := newTestRestoreJob(infoClient, model.RestoreModeFuzzy)
+	job.storeCounts(&infomodels.ResponseRestoreState{State: infomodels.RestoreStateActive, RecsPerSec: 300})
+
+	require.ErrorIs(t, job.Wait(ctx), context.Canceled)
+	assert.Equal(t, &models.Metrics{}, job.Status().Metrics)
+}
+
 // TestRestoreJob_Wait_FailedWritesNotIgnored checks that the failed records of a job that did not
 // tolerate them are not counted as ignored.
 func TestRestoreJob_Wait_FailedWritesNotIgnored(t *testing.T) {
@@ -631,7 +697,8 @@ func TestRestoreJob_Wait_ObservedAgain(t *testing.T) {
 }
 
 // TestRestoreJob_Wait_UnobservedJob checks that a job with no status for unobservedJobTimeout is
-// released. It is never seen to end, so its namespace is not opened.
+// released: restore-open is sent even though the abort failed, and its error names the command
+// that opens the namespace.
 func TestRestoreJob_Wait_UnobservedJob(t *testing.T) {
 	t.Parallel()
 
@@ -644,18 +711,93 @@ func TestRestoreJob_Wait_UnobservedJob(t *testing.T) {
 					infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").
 						Return(nil, statusErr).MinTimes(pollsUntilUnobserved).MaxTimes(pollsUntilUnobserved+1),
 					infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(statusErr),
-					infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(nil, statusErr).MinTimes(1),
+					infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(statusErr),
 				)
 
 				err := newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(t.Context())
 
 				require.ErrorContains(t, err, "server restore job not observed for 10m0s: "+statusErr.Error())
 				require.ErrorContains(t, err, "failed to abort server restore job")
-				require.ErrorContains(t, err, "failed to open namespace bar after server restore job: "+
-					"the job did not end: context deadline exceeded, last status read: "+statusErr.Error())
+				require.ErrorContains(t, err, "failed to open namespace bar after server restore job, if it stays "+
+					"closed open it with the info command 'restore-open:namespace=bar': "+statusErr.Error())
 			})
 		})
 	}
+}
+
+// notResumedStatus is the status of a strict restore that a node which restarted during it has
+// not resumed.
+var notResumedStatus = &infomodels.ResponseRestoreState{
+	State: infomodels.RestoreStateActive, NsState: infomodels.NamespaceStatePreparing, Placeholder: true,
+}
+
+// TestRestoreJob_Wait_ResumedAfterRestart checks that a job is not released while a restarted node
+// takes its time to resume it.
+func TestRestoreJob_Wait_ResumedAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+		gomock.InOrder(
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").
+				Return(notResumedStatus, nil).Times(pollsWithinTimeout),
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(completeStatus, nil),
+		)
+
+		require.NoError(t, newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(t.Context()))
+	})
+}
+
+// TestRestoreJob_Wait_NeverResumed checks that a job no node resumes for unobservedJobTimeout, as
+// after a restart of the whole cluster, is released, and that its namespace opens although the job
+// never ends by itself.
+func TestRestoreJob_Wait_NeverResumed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+		gomock.InOrder(
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").
+				Return(notResumedStatus, nil).MinTimes(pollsUntilUnobserved).MaxTimes(pollsUntilUnobserved+1),
+			// The server answers ok to the abort of a job that no node runs.
+			infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(nil),
+			infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil),
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(notResumedStatus, nil),
+			// The opened node ends the job, which is a status again.
+			infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(
+				&infomodels.ResponseRestoreState{
+					State: infomodels.RestoreStateFailed, NsState: infomodels.NamespaceStateNone, Placeholder: true,
+				}, nil),
+		)
+
+		err := newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(t.Context())
+
+		require.EqualError(t, err, "server restore job not observed for 10m0s: "+errNotResumed.Error())
+	})
+}
+
+// TestRestoreJob_Wait_NamespaceNotOpen checks that a cleanup whose namespace does not open within
+// cleanupTimeout reports it.
+func TestRestoreJob_Wait_NamespaceNotOpen(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		infoClient := aerospike.NewMockInfoGetter(gomock.NewController(t))
+		infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", "job").Return(nil)
+		infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil)
+		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", "job").Return(&infomodels.ResponseRestoreState{
+			State: infomodels.RestoreStateAborting, NsState: infomodels.NamespaceStateRestoring,
+		}, nil).MinTimes(1)
+
+		err := newTestRestoreJob(infoClient, model.RestoreModeStrict).Wait(ctx)
+
+		require.ErrorContains(t, err, "failed to open namespace bar after server restore job, if it stays closed open it "+
+			"with the info command 'restore-open:namespace=bar': the namespace is not open on every node: "+
+			"context deadline exceeded")
+	})
 }
 
 // startAndWait starts the restore of the backups and waits for it to end without error.
@@ -672,20 +814,16 @@ func startAndWait(
 	require.NoError(t, job.Wait(t.Context()))
 }
 
-// expectRelease expects the cleanup of a strict restore of namespace bar: abort the job, poll
-// until it has ended, open the namespace, poll until it is open.
+// expectRelease expects the cleanup of a strict restore of namespace bar: abort the job, open the
+// namespace at once, poll until it is open on the node that was still stopping.
 func expectRelease(infoClient *aerospike.MockInfoGetter, jobID string) {
 	gomock.InOrder(
 		infoClient.EXPECT().AbortRestore(gomock.Any(), "bar", jobID).Return(nil),
-		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
-			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateAborting}, nil),
-		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
-			&infomodels.ResponseRestoreState{State: infomodels.RestoreStateAborted}, nil),
 		// restore-open takes only the namespace: a namespace has at most one restore job.
 		infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil),
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
 			&infomodels.ResponseRestoreState{
-				State: infomodels.RestoreStateAborted, NsState: infomodels.NamespaceStateOpening,
+				State: infomodels.RestoreStateAborting, NsState: infomodels.NamespaceStateRestoring,
 			}, nil),
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
 			&infomodels.ResponseRestoreState{
@@ -695,14 +833,14 @@ func expectRelease(infoClient *aerospike.MockInfoGetter, jobID string) {
 }
 
 // expectOpen expects the cleanup of a strict restore of namespace bar whose job the server ended:
-// poll until it has ended, open the namespace, poll until it is open. The job is not aborted.
+// open the namespace, poll until it is open. The job is not aborted.
 func expectOpen(infoClient *aerospike.MockInfoGetter, jobID string) {
 	gomock.InOrder(
+		infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil),
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
 			&infomodels.ResponseRestoreState{
 				State: infomodels.RestoreStateFailed, NsState: infomodels.NamespaceStateFailed,
 			}, nil),
-		infoClient.EXPECT().OpenRestore(gomock.Any(), "bar").Return(nil),
 		infoClient.EXPECT().GetRestoreStatus(gomock.Any(), "bar", jobID).Return(
 			&infomodels.ResponseRestoreState{
 				State: infomodels.RestoreStateFailed, NsState: infomodels.NamespaceStateNone,
