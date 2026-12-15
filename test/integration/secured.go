@@ -45,9 +45,10 @@ const (
 	// certificate. The client sends it as SNI and then verifies it against the cert,
 	// so the two must stay in sync.
 	tlsName = "test-tls"
-	// tlsProtocols pins the handshake to TLS 1.2. That is the only version ABS
-	// currently maps (see pkg/tlsconfig); a single token is both min and max.
-	tlsProtocols = "TLSv1.2"
+	// protocolTLS12 and protocolTLS13 name a TLS version to both the server and ABS.
+	// To either, a single version is the only one it accepts.
+	protocolTLS12 = "TLSv1.2"
+	protocolTLS13 = "TLSv1.3"
 	// tlsCipherSuite is an IANA name, colon-separated if there are several.
 	// The certificates are RSA, so the suite must be ECDHE_RSA, not ECDSA.
 	tlsCipherSuite = "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256"
@@ -64,7 +65,7 @@ const (
 // authProfile is the transport and client-authentication setup of a secured node.
 //
 // Each profile needs its own server process: plain and TLS differ in which ports are
-// open, and the two TLS profiles differ in tls-authenticate-client.
+// open, and the TLS profiles differ in tls-authenticate-client or protocols.
 type authProfile int
 
 const (
@@ -75,6 +76,9 @@ const (
 	// profileMutualTLS additionally requires a client certificate, which is what PKI
 	// authentication needs to identify the user.
 	profileMutualTLS
+	// profileServerTLS13 is profileServerTLS on a node that accepts only TLS 1.3, so
+	// any connection to it that succeeds ran over TLS 1.3.
+	profileServerTLS13
 )
 
 func (p authProfile) usesTLS() bool {
@@ -83,6 +87,15 @@ func (p authProfile) usesTLS() bool {
 
 func (p authProfile) requiresClientCert() bool {
 	return p == profileMutualTLS
+}
+
+// serverProtocols is the only TLS version the node accepts.
+func (p authProfile) serverProtocols() string {
+	if p == profileServerTLS13 {
+		return protocolTLS13
+	}
+
+	return protocolTLS12
 }
 
 // SecuredClusterSuite backs up from Aerospike nodes with security enabled. Since no
@@ -251,9 +264,9 @@ func (s *SecuredClusterSuite) assertBackupRestoreViaCluster(node securedNode, cl
 // ca-file and ca-path are mutually exclusive. The two builders below split them:
 // server-only TLS uses ca-path; mTLS uses ca-file. Together they set every field.
 
-// serverOnlyTLS is the dto.TLS for profileServerTLS: ABS verifies the server and
-// presents no certificate of its own.
-func (s *SecuredClusterSuite) serverOnlyTLS() *dto.TLS {
+// serverOnlyTLS is the dto.TLS for the server-only profiles: ABS verifies the server,
+// presents no certificate of its own, and allows the TLS versions in protocols.
+func (s *SecuredClusterSuite) serverOnlyTLS(protocols string) *dto.TLS {
 	return &dto.TLS{
 		ClientTLS: dto.ClientTLS{
 			// ca-file is the other way to load CAs (a single PEM bundle). Left empty
@@ -271,11 +284,13 @@ func (s *SecuredClusterSuite) serverOnlyTLS() *dto.TLS {
 		// whether the server's certificate is trusted. Used when CAs are dropped
 		// in as separate files (for example a Kubernetes secret volume).
 		CAPath: dto.Path(s.certs.CADir),
-		// protocols is Apache SSLProtocol syntax, space-separated. ABS currently
-		// accepts TLSv1.2 only. One token pins both the minimum and the maximum.
-		Protocols: tlsProtocols,
+		// protocols is the space-separated TLS versions ABS allows. One version is
+		// both the minimum and the maximum; empty prefers TLS 1.3 and falls back
+		// to TLS 1.2.
+		Protocols: protocols,
 		// cipher-suite is colon-separated IANA names (not OpenSSL nicknames). It
-		// restricts which TLS 1.2 ciphers ABS offers. Empty means Go's defaults.
+		// restricts which TLS 1.2 ciphers ABS offers, and has no say over TLS 1.3.
+		// Empty means Go's defaults.
 		CipherSuite: tlsCipherSuite,
 		// key-file-password is only meaningful with key-file (encrypted client key).
 		KeyfilePassword: "",
@@ -302,7 +317,7 @@ func (s *SecuredClusterSuite) mutualTLS(client clientCertificate) *dto.TLS {
 		// ca-path left empty: mutually exclusive with ca-file.
 		CAPath: "",
 		// protocols / cipher-suite: same meaning as in serverOnlyTLS.
-		Protocols:   tlsProtocols,
+		Protocols:   protocolTLS12,
 		CipherSuite: tlsCipherSuite,
 		// key-file-password: passphrase for an encrypted key-file PEM. Can also be
 		// a secrets:<resource>:<key> reference when a secret agent is configured.
@@ -395,6 +410,44 @@ func (s *SecuredClusterSuite) waitForLogin(seed dto.SeedNode) {
 
 // waitForTLS polls until a TLS handshake with the node succeeds.
 func (s *SecuredClusterSuite) waitForTLS(host string, port int, profile authProfile) {
+	config := s.handshakeConfig(profile)
+	address := fmt.Sprintf("%s:%d", host, port)
+	last := errors.New("no attempt made")
+
+	ok := s.eventually(nodeStartTimeout, nodePollInterval, func() bool {
+		dialer := tls.Dialer{Config: config}
+		conn, dialErr := dialer.DialContext(s.T().Context(), "tcp", address)
+		if dialErr != nil {
+			last = dialErr
+			return false
+		}
+
+		_ = conn.Close()
+
+		return true
+	})
+	s.Require().True(ok, "TLS connection to %s: %v", address, last)
+}
+
+// requireTLS12Refused checks that the node turns a TLS 1.2 handshake down. Without
+// that, a backup with ABS's default protocols could have fallen back to TLS 1.2.
+func (s *SecuredClusterSuite) requireTLS12Refused(seed dto.SeedNode) {
+	config := s.handshakeConfig(profileServerTLS13)
+	config.MaxVersion = tls.VersionTLS12
+	address := fmt.Sprintf("%s:%d", seed.HostName, seed.Port)
+
+	dialer := tls.Dialer{Config: config}
+	conn, err := dialer.DialContext(s.T().Context(), "tcp", address)
+	if err == nil {
+		_ = conn.Close()
+	}
+
+	s.Require().ErrorContains(err, "protocol version", "TLS 1.2 handshake with %s", address)
+}
+
+// handshakeConfig is what a client of a node with this profile needs to complete a
+// TLS handshake, at any version from TLS 1.2 up.
+func (s *SecuredClusterSuite) handshakeConfig(profile authProfile) *tls.Config {
 	caPEM, err := os.ReadFile(s.certs.CAFile)
 	s.Require().NoError(err)
 
@@ -412,22 +465,7 @@ func (s *SecuredClusterSuite) waitForTLS(host string, port int, profile authProf
 		config.Certificates = []tls.Certificate{cert}
 	}
 
-	address := fmt.Sprintf("%s:%d", host, port)
-	last := errors.New("no attempt made")
-
-	ok := s.eventually(nodeStartTimeout, nodePollInterval, func() bool {
-		dialer := tls.Dialer{Config: config}
-		conn, dialErr := dialer.DialContext(s.T().Context(), "tcp", address)
-		if dialErr != nil {
-			last = dialErr
-			return false
-		}
-
-		_ = conn.Close()
-
-		return true
-	})
-	s.Require().True(ok, "TLS connection to %s: %v", address, last)
+	return config
 }
 
 // newAdminClient connects as the default EE superuser over the plaintext port. Every
@@ -523,6 +561,7 @@ network {
 		ca-file %[2]s
 		cert-file %[3]s
 		key-file %[4]s
+		protocols %[8]s
 	}
 
 	service {
@@ -570,5 +609,6 @@ namespace test {
 		host,
 		clientAuthentication,
 		mappedTLSPort,
+		profile.serverProtocols(),
 	)
 }

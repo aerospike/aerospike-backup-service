@@ -17,7 +17,7 @@ import (
 const envAerospikeImage = "ABS_IT_AEROSPIKE_IMAGE"
 
 //nolint:gochecknoglobals // read once from the environment.
-var aerospikeImage = cmp.Or(os.Getenv(envAerospikeImage), "aerospike/aerospike-server-enterprise:8.1")
+var aerospikeImage = cmp.Or(os.Getenv(envAerospikeImage), "aerospike/aerospike-server-enterprise:8.2.1.0")
 
 // startAerospike starts a stock EE node with no security and connects the shared
 // client to it.

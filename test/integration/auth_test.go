@@ -63,10 +63,38 @@ func (s *AuthSuite) TestInternalPlain() {
 }
 
 // TestInternalServerTLS backs up with auth-mode INTERNAL over TLS where only the
-// server presents a certificate, trusted through ca-path.
+// server presents a certificate, trusted through ca-path. The node accepts only
+// TLS 1.2.
 func (s *AuthSuite) TestInternalServerTLS() {
 	node := s.startSecuredNode(profileServerTLS)
 
+	s.Run("TLSv1.2", func() {
+		s.assertBackupRestoreOverServerTLS(node, protocolTLS12)
+	})
+
+	s.Run("default protocols fall back to TLS 1.2", func() {
+		s.assertBackupRestoreOverServerTLS(node, "")
+	})
+}
+
+// TestInternalServerTLS13 is TestInternalServerTLS against a node that accepts only
+// TLS 1.3, so each backup and restore that completes ran over TLS 1.3.
+func (s *AuthSuite) TestInternalServerTLS13() {
+	node := s.startSecuredNode(profileServerTLS13)
+	s.requireTLS12Refused(node.Seed)
+
+	s.Run("default protocols", func() {
+		s.assertBackupRestoreOverServerTLS(node, "")
+	})
+
+	s.Run("TLSv1.3", func() {
+		s.assertBackupRestoreOverServerTLS(node, protocolTLS13)
+	})
+}
+
+// assertBackupRestoreOverServerTLS round-trips data as intUser, with ABS allowing
+// the TLS versions in protocols.
+func (s *AuthSuite) assertBackupRestoreOverServerTLS(node securedNode, protocols string) {
 	s.assertBackupRestoreViaCluster(node, &dto.AerospikeCluster{
 		SeedNodes:            []dto.SeedNode{node.Seed},
 		UseServicesAlternate: new(true),
@@ -78,7 +106,7 @@ func (s *AuthSuite) TestInternalServerTLS() {
 		// Server authenticates to us; we do not present a client certificate.
 		// Trust comes from ca-path. SNI is seed-nodes[].tls-name, not tls.name
 		// (name is only valid together with cert-file and key-file).
-		TLS: s.serverOnlyTLS(),
+		TLS: s.serverOnlyTLS(protocols),
 	})
 }
 
