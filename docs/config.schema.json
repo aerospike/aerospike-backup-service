@@ -2171,7 +2171,7 @@
             "nullable": true
           },
           "protocols": {
-            "description": "TLS protocol selection criteria. This format is the same as Apache's SSL Protocol.\nEmpty by default, which leaves the choice to Go and negotiates TLS 1.2 or 1.3.\nSetting a single version pins both the minimum and the maximum to it.",
+            "description": "Space-separated TLS versions to allow: TLSv1.2, TLSv1.3 or both.\nEmpty by default, which negotiates TLS 1.3 and falls back to TLS 1.2.\nTLSv1.3 requires TLS 1.3; TLSv1.2 pins TLS 1.2.",
             "type": "string",
             "nullable": true
           }

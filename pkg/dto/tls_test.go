@@ -250,8 +250,18 @@ func TestTLS_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name:    "unsupported TLS protocol",
+			name:    "TLS 1.3",
 			tls:     &TLS{Protocols: "TLSv1.3"},
+			wantErr: false,
+		},
+		{
+			name:    "TLS 1.2 and 1.3",
+			tls:     &TLS{Protocols: "TLSv1.2 TLSv1.3"},
+			wantErr: false,
+		},
+		{
+			name:    "unsupported TLS protocol",
+			tls:     &TLS{Protocols: "TLSv1.1"},
 			wantErr: true,
 		},
 		{
