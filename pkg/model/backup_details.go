@@ -115,11 +115,11 @@ func NewBackupMetadata(
 	backupPolicy *BackupPolicy,
 ) BackupMetadata {
 	compression := CompressionModeNone
-	if backupPolicy != nil && backupPolicy.CompressionPolicy != nil {
+	if backupPolicy.CompressionPolicy != nil {
 		compression = backupPolicy.CompressionPolicy.Mode
 	}
 	encryption := EncryptionModeNone
-	if backupPolicy != nil && backupPolicy.EncryptionPolicy != nil {
+	if backupPolicy.EncryptionPolicy != nil {
 		encryption = backupPolicy.EncryptionPolicy.Mode
 	}
 	return BackupMetadata{
