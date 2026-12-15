@@ -137,7 +137,7 @@ func TestConfigApplier_ApplyNewConfig_ValidatesAppliedRoutinesOnly(t *testing.T)
 	registry.EXPECT().RequestHistorySync([]string{"changed"})
 
 	nsValidator := aerospike.NewMockNamespaceValidator(ctrl)
-	// The cluster never answers, like a seed that drops packets: ApplyNewConfig returns anyway.
+	// ApplyNewConfig does not wait for the validator.
 	validated := make(chan []*model.BackupRoutine)
 	release := make(chan struct{})
 	nsValidator.EXPECT().Validate(gomock.Any(), gomock.Any()).Do(

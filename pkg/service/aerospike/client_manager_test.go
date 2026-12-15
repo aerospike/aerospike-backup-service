@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -16,6 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
+
+// neverCloseIdle is a close delay that keeps a released client cached for good.
+const neverCloseIdle = time.Duration(math.MaxInt64)
 
 var cluster = &model.AerospikeCluster{
 	ClusterLabel: "test",
@@ -338,9 +342,7 @@ func Test_Close_DuringFailingHealthCheck(t *testing.T) {
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(healthyBackupClient, nil)
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(deadBackupClient, nil)
 
-	// The released client stays cached; the delay outlasts the test binary, so the idle close
-	// never reaches the mock after the test is over.
-	manager := NewClientManager(clientFactory, time.Hour)
+	manager := NewClientManager(clientFactory, neverCloseIdle)
 
 	healthyClient, err := manager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)

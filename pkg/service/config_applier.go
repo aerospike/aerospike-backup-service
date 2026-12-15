@@ -16,10 +16,9 @@ const namespaceCheckTimeout = time.Minute
 // ConfigApplier reschedules jobs, checks namespaces and refreshes backup history for the
 // routines that a configuration change invalidated.
 type ConfigApplier interface {
-	// ApplyNewConfig reschedules the jobs of every invalidated routine, and for those that
-	// still exist starts a namespace check and queues a history sync. It waits for neither:
-	// the check warns about missing namespaces on its own, and the sync runs once the
-	// registry is started.
+	// ApplyNewConfig reschedules the jobs of every invalidated routine, warns about namespaces
+	// its source cluster does not have, and queues a history sync for those that still exist.
+	// The sync runs once the registry is started.
 	ApplyNewConfig(ctx context.Context)
 }
 
@@ -77,15 +76,14 @@ func (a *configApplier) ApplyNewConfig(ctx context.Context) {
 
 	// Advisory: a routine whose cluster lacks a namespace is scheduled all the same and only
 	// warned about, so only the routines that changed are checked, not the whole configuration.
-	// The check runs aside, so an unreachable cluster delays neither startup nor the request.
+	// The check runs asynchronously.
 	go a.validateNamespaces(ctx, routinesToApply)
 
 	// Scan existing backups only for routines that were invalidated and still exist.
 	a.registry.RequestHistorySync(routineNames(routinesToApply))
 }
 
-// validateNamespaces outlives the request that changed the configuration, so its own
-// timeout bounds it instead.
+// validateNamespaces ignores the caller's cancellation; its own timeout bounds it.
 func (a *configApplier) validateNamespaces(ctx context.Context, routines []*model.BackupRoutine) {
 	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), namespaceCheckTimeout)
 	defer cancel()
