@@ -5,12 +5,6 @@ import (
 	"strings"
 )
 
-// Validator decides which files a streaming reader keeps while it lists a storage path.
-type Validator interface {
-	// Run validates a file path and returns an error if it should be skipped.
-	Run(fileName string) error
-}
-
 type nameValidator struct {
 	filter string
 }

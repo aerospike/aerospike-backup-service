@@ -76,7 +76,7 @@ func hasClientTLSFiles(tls model.ClientTLS) bool {
 // probeCluster verifies that a cluster's CA and client key pair can be loaded.
 // Secret values are resolved into a copy so the model never retains plaintext.
 func (p *prober) probeCluster(ctx context.Context, cluster *model.AerospikeCluster) error {
-	if cluster == nil || cluster.TLS == nil {
+	if cluster.TLS == nil {
 		return nil
 	}
 

@@ -228,11 +228,7 @@ func (ipLimiter *IPRateLimiter) evictLeastRecentlyUsed() {
 	}
 
 	for ipLimiter.recent.Len() >= ipLimiter.maxEntries {
-		oldest := ipLimiter.recent.Back()
-		if oldest == nil {
-			return
-		}
-		ipLimiter.remove(oldest)
+		ipLimiter.remove(ipLimiter.recent.Back())
 	}
 }
 

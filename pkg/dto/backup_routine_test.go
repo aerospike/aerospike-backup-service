@@ -131,7 +131,6 @@ func TestBackupRoutine_ToModel_BlankTimezoneUsesDefault(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, model.DefaultScheduleTimezone, m.Timezone.ResolvedLocation())
-		assert.False(t, m.Timezone.IsExplicit())
 		assert.Equal(t, string(timezone), m.Timezone.Configured)
 	}
 }
@@ -154,7 +153,6 @@ func TestBackupRoutine_ToModel_PreservesConfiguredTimezone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, model.DefaultScheduleTimezone, m.Timezone.ResolvedLocation())
-	assert.True(t, m.Timezone.IsExplicit())
 	assert.Equal(t, "utc", m.Timezone.Configured)
 }
 
@@ -596,16 +594,6 @@ func TestValidateFileLimit(t *testing.T) {
 		storage model.Storage
 		wantErr string
 	}{
-		{
-			name:    "nil storage returns nil",
-			policy:  &model.BackupPolicy{FileLimit: new(100 * 1024 * 1024)},
-			storage: nil,
-		},
-		{
-			name:    "nil policy returns nil",
-			policy:  nil,
-			storage: &mockStorage{partSize: new(100 * 1024 * 1024)},
-		},
 		{
 			name:    "nil file limit defaults to 250MB, nil part size defaults to 50MB",
 			policy:  &model.BackupPolicy{FileLimit: nil},

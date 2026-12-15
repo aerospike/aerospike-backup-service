@@ -107,25 +107,6 @@ func (b *BaseFilter) TimeBounds() model.TimeBounds {
 	}
 }
 
-// WithToTime sets the upper bound for Created timestamp filtering.
-func (p *PathFilter) WithToTime(toTime time.Time) *PathFilter {
-	p.ToTime = &toTime
-	return p
-}
-
-// WithFromTime sets the lower bound for Created timestamp filtering.
-func (p *PathFilter) WithFromTime(fromTime time.Time) *PathFilter {
-	p.FromTime = &fromTime
-	return p
-}
-
-// WithTimeBounds sets both Created timestamp bounds at once.
-func (p *PathFilter) WithTimeBounds(bounds model.TimeBounds) *PathFilter {
-	p.FromTime = bounds.FromTime
-	p.ToTime = bounds.ToTime
-	return p
-}
-
 func (p *PathFilter) String() string {
 	return fmt.Sprintf("path: %v storage: %s timebounds: %s",
 		p.path, p.storage.String(), p.TimeBounds().String())

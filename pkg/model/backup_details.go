@@ -114,14 +114,6 @@ func NewBackupMetadata(
 	from, startTime time.Time,
 	backupPolicy *BackupPolicy,
 ) BackupMetadata {
-	compression := CompressionModeNone
-	if backupPolicy != nil && backupPolicy.CompressionPolicy != nil {
-		compression = backupPolicy.CompressionPolicy.Mode
-	}
-	encryption := EncryptionModeNone
-	if backupPolicy != nil && backupPolicy.EncryptionPolicy != nil {
-		encryption = backupPolicy.EncryptionPolicy.Mode
-	}
 	return BackupMetadata{
 		From:                from,
 		Created:             startTime,
@@ -132,7 +124,7 @@ func NewBackupMetadata(
 		ByteCount:           stats.GetBytesWritten(),
 		SecondaryIndexCount: uint64(stats.GetSIndexes()),
 		UDFCount:            uint64(stats.GetUDFs()),
-		Compression:         compression,
-		Encryption:          encryption,
+		Compression:         backupPolicy.CompressionPolicy.GetModeOrDefault(),
+		Encryption:          backupPolicy.EncryptionPolicy.GetModeOrDefault(),
 	}
 }

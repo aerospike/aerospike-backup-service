@@ -31,7 +31,7 @@ VERSION ?= $(shell cat VERSION)
 # Go parameters
 GO ?= $(shell which go || echo "/usr/local/go/bin/go")
 # go.uber.org/nilaway has no tagged releases; pin the module pseudo-version.
-NILAWAY_VERSION = v0.0.0-20260808063849-8649a03c818a
+NILAWAY_VERSION = v0.0.0-20261213234709-e1d86f105b6d
 # Keep in sync with golang.org/x/tools in go.mod.
 DEADCODE_VERSION = v0.49.0
 NFPM ?= $(shell which nfpm)
@@ -207,12 +207,14 @@ lint:
 
 # Production packages only: skip tests, generated mocks, the docs generator, and
 # out-of-module code (stdlib/deps). NilAway otherwise traces into net/http and similar.
+# -experimental-struct-init-v2 also reports pointer fields a struct literal leaves unset.
 .PHONY: nilaway
 nilaway: submodules
 	set -euo pipefail; \
 	packages="$$($(GO) list ./... | grep -vE '/(build/docs|docs)$$')"; \
 	$(GO) run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VERSION) \
 		-test=false \
+		-experimental-struct-init-v2 \
 		-exclude-test-files \
 		-exclude-file-docstrings='Code generated' \
 		-include-pkgs=$$($(GO) list -m) \

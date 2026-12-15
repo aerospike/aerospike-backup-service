@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
@@ -29,64 +30,43 @@ type ListenerConfig struct {
 // GetAddressOrDefault returns the value of the Address property.
 // If the property is not set, it returns the default value.
 func (l *ListenerConfig) GetAddressOrDefault() string {
-	if l == nil || l.Address == "" {
-		return defaultListener.Address
-	}
-	return l.Address
+	return cmp.Or(l.Address, defaultListener.Address)
 }
 
 // GetRateOrDefault returns the value of the Rate property.
 // If the property is not set, it returns the default value.
 func (l *ListenerConfig) GetRateOrDefault() *RateLimiterConfig {
-	if l == nil || l.Rate == nil {
-		return defaultListener.Rate
-	}
-	return l.Rate
+	return cmp.Or(l.Rate, defaultListener.Rate)
 }
 
 // GetContextPathOrDefault returns the value of the ContextPath property.
 // If the property is not set, it returns the default value.
 func (l *ListenerConfig) GetContextPathOrDefault() string {
-	if l == nil || l.ContextPath == "" {
-		return defaultListener.ContextPath
-	}
-	return l.ContextPath
+	return cmp.Or(l.ContextPath, defaultListener.ContextPath)
 }
 
 // GetTimeoutOrDefault returns the value of the Timeout property.
 // If the property is not set, it returns the default value = 5s.
 func (l *ListenerConfig) GetTimeoutOrDefault() time.Duration {
-	if l == nil || l.Timeout == nil {
-		return *defaultListener.Timeout
-	}
-	return *l.Timeout
+	return ptr.ValueOr(l.Timeout, *defaultListener.Timeout)
 }
 
 // GetReadTimeoutOrDefault returns the value of the ReadTimeout property.
 // If the property is not set, it returns the default value = 30s.
 func (l *ListenerConfig) GetReadTimeoutOrDefault() time.Duration {
-	if l == nil || l.ReadTimeout == nil {
-		return *defaultListener.ReadTimeout
-	}
-	return *l.ReadTimeout
+	return ptr.ValueOr(l.ReadTimeout, *defaultListener.ReadTimeout)
 }
 
 // GetWriteTimeoutOrDefault returns the value of the WriteTimeout property.
 // If the property is not set, it returns the default value = 60s.
 func (l *ListenerConfig) GetWriteTimeoutOrDefault() time.Duration {
-	if l == nil || l.WriteTimeout == nil {
-		return *defaultListener.WriteTimeout
-	}
-	return *l.WriteTimeout
+	return ptr.ValueOr(l.WriteTimeout, *defaultListener.WriteTimeout)
 }
 
 // GetIdleTimeoutOrDefault returns the value of the IdleTimeout property.
 // If the property is not set, it returns the default value = 120s.
 func (l *ListenerConfig) GetIdleTimeoutOrDefault() time.Duration {
-	if l == nil || l.IdleTimeout == nil {
-		return *defaultListener.IdleTimeout
-	}
-	return *l.IdleTimeout
+	return ptr.ValueOr(l.IdleTimeout, *defaultListener.IdleTimeout)
 }
 
 // RateLimiterConfig represents the service's HTTP server rate limiter configuration.

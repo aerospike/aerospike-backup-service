@@ -49,10 +49,6 @@ type RestoreJobStatus struct {
 }
 
 func NewResultFromModel(m *model.RestoreJobStatus) *RestoreJobStatus {
-	if m == nil {
-		return nil
-	}
-
 	r := &RestoreJobStatus{}
 	r.fromModel(m)
 	return r

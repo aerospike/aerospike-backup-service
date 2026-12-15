@@ -197,7 +197,7 @@ func TestParseCRLs(t *testing.T) {
 		index, err := loadCRLs(path)
 		require.NoError(t, err)
 		chosen := index.byRawIssuer[string(pki.clients[0].cert.RawIssuer)][0]
-		_, revoked := chosen.revokedSerials[serialKey(pki.clients[0].cert.SerialNumber)]
+		_, revoked := chosen.revokedSerials[pki.clients[0].cert.SerialNumber.String()]
 		assert.True(t, revoked)
 	})
 
@@ -228,7 +228,7 @@ func TestParseCRLs(t *testing.T) {
 		index, err := loadCRLs(path)
 		require.NoError(t, err)
 		chosen := index.byRawIssuer[string(pki.clients[0].cert.RawIssuer)][0]
-		_, revoked := chosen.revokedSerials[serialKey(pki.clients[0].cert.SerialNumber)]
+		_, revoked := chosen.revokedSerials[pki.clients[0].cert.SerialNumber.String()]
 		assert.True(t, revoked)
 	})
 

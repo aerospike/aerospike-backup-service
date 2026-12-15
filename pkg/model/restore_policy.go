@@ -77,14 +77,6 @@ type RestorePolicy struct {
 	ExtraTTL *int64
 }
 
-func (p *RestorePolicy) GetRetryPolicyOrDefault() *RetryPolicy {
-	if p.RetryPolicy != nil {
-		return p.RetryPolicy
-	}
-
-	return defaultConfig.restorePolicy.RetryPolicy
-}
-
 // IsUniqueOrDefault reports whether the restore creates records only (CREATE_ONLY), leaving
 // existing ones as they are.
 func (p *RestorePolicy) IsUniqueOrDefault() bool {
@@ -104,9 +96,5 @@ func (p *RestorePolicy) GetBatchSizeOrDefault() int {
 }
 
 func (p *RestorePolicy) GetSocketTimeoutOrDefault() time.Duration {
-	if p != nil && p.SocketTimeout != nil {
-		return *p.SocketTimeout
-	}
-
-	return DefaultSocketTimeout
+	return ptr.ValueOr(p.SocketTimeout, DefaultSocketTimeout)
 }

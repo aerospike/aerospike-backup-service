@@ -89,33 +89,15 @@ func attachClientAuth(
 		clone := result.Clone()
 		clone.ClientCAs = pool
 		clone.GetConfigForClient = nil
-		if err := attachCRLVerification(clone, config, verifier); err != nil {
-			return nil, err
+		if config.CRLFile != "" {
+			// We bind to VerifyConnection rather than VerifyPeerCertificate because VerifyConnection
+			// is executed after Go's crypto/tls has successfully established a cryptographic chain
+			// of trust. This guarantees that our verifier receives pre-verified certificate chains.
+			clone.VerifyConnection = verifier.Verify
 		}
 
 		return clone, nil
 	}
-}
-
-// attachCRLVerification mounts our custom CRL-based revocation checker onto the
-// connection-specific cloned TLS configuration.
-func attachCRLVerification(
-	clone *tls.Config,
-	config *model.ServerConfigHTTPS,
-	verifier ClientCertificateVerifier,
-) error {
-	if config.CRLFile == "" {
-		return nil
-	}
-	if verifier == nil {
-		return errors.New("HTTPS client CRL is not loaded")
-	}
-	// We bind to VerifyConnection rather than VerifyPeerCertificate because VerifyConnection
-	// is executed after Go's crypto/tls has successfully established a cryptographic chain
-	// of trust. This guarantees that our verifier receives pre-verified certificate chains.
-	clone.VerifyConnection = verifier.Verify
-
-	return nil
 }
 
 func loadKeyPair(certFile, keyFile, password string) (tls.Certificate, error) {

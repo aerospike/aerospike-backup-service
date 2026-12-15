@@ -48,9 +48,3 @@ func TestNewResultFromModel(t *testing.T) {
 		Error:           "restore failed",
 	}, NewResultFromModel(status))
 }
-
-func TestNewResultFromModel_Nil(t *testing.T) {
-	t.Parallel()
-
-	assert.Nil(t, NewResultFromModel(nil))
-}

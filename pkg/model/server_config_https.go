@@ -1,8 +1,11 @@
 package model
 
 import (
+	"cmp"
 	"crypto/tls"
 	"fmt"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 // TLSClientAuth identifies how the HTTPS listener authenticates client certificates.
@@ -69,23 +72,17 @@ type ServerConfigHTTPS struct {
 
 // GetPortOrDefault returns the configured port or its default.
 func (s *ServerConfigHTTPS) GetPortOrDefault() Port {
-	if s == nil || s.Port == nil {
-		return *defaultConfig.https.Port
-	}
-	return *s.Port
+	return ptr.ValueOr(s.Port, *defaultConfig.https.Port)
 }
 
 // GetMinVersionOrDefault returns the configured minimum TLS version or its default.
 func (s *ServerConfigHTTPS) GetMinVersionOrDefault() TLSMinVersion {
-	if s == nil || s.MinVersion == "" {
-		return defaultConfig.https.MinVersion
-	}
-	return s.MinVersion
+	return cmp.Or(s.MinVersion, defaultConfig.https.MinVersion)
 }
 
 // GetCipherSuitesOrDefault returns the configured cipher suites or the empty default.
 func (s *ServerConfigHTTPS) GetCipherSuitesOrDefault() []string {
-	if s == nil || s.CipherSuites == nil {
+	if s.CipherSuites == nil {
 		return defaultConfig.https.CipherSuites
 	}
 	return s.CipherSuites
@@ -93,8 +90,5 @@ func (s *ServerConfigHTTPS) GetCipherSuitesOrDefault() []string {
 
 // GetClientAuthOrDefault returns the configured client authentication mode or its default.
 func (s *ServerConfigHTTPS) GetClientAuthOrDefault() TLSClientAuth {
-	if s == nil || s.ClientAuth == "" {
-		return defaultConfig.https.ClientAuth
-	}
-	return s.ClientAuth
+	return cmp.Or(s.ClientAuth, defaultConfig.https.ClientAuth)
 }

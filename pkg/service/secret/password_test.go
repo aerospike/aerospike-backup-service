@@ -63,12 +63,6 @@ func TestResolve(t *testing.T) {
 			expectedErr:      true,
 		},
 		{
-			name:             "NoCredentials",
-			setupMock:        func() {},
-			expectedPassword: nil,
-			expectedErr:      false, // Returns nil, nil
-		},
-		{
 			name:             "NoPassword",
 			setupMock:        func() {},
 			credentials:      &model.Credentials{},

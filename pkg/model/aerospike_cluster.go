@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"time"
@@ -58,10 +59,6 @@ func (c *AerospikeCluster) Label() string {
 
 // Hash returns a unique identifier for the AerospikeCluster.
 func (c *AerospikeCluster) Hash() uint64 {
-	if c == nil {
-		return 0
-	}
-
 	nodeHashes := make([]uint64, len(c.SeedNodes))
 	for i, node := range c.SeedNodes {
 		nodeHashes[i] = node.Hash()
@@ -97,11 +94,7 @@ type Credentials struct {
 
 // AuthModeOrDefault returns the configured auth mode, or the default when unset.
 func (c *Credentials) AuthModeOrDefault() AuthMode {
-	if c == nil || c.AuthMode == "" {
-		return defaultConfig.credentials.AuthMode
-	}
-
-	return c.AuthMode
+	return cmp.Or(c.AuthMode, defaultConfig.credentials.AuthMode)
 }
 
 // Hash returns a unique identifier for the Credentials.

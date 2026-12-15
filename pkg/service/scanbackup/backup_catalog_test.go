@@ -216,12 +216,6 @@ func TestWithTimeBounds(t *testing.T) {
 	require.Len(t, backups, 2)
 	assert.Equal(t, jan3, backups[0].Created)
 	assert.Equal(t, jan4, backups[1].Created)
-
-	// service.PathFilter with WithTimeBounds
-	pathFilter := service.NewPathFilter("test-routine/backup", routine.Storage).WithTimeBounds(bounds)
-	backups, err = catalog.GetBackups(t.Context(), pathFilter)
-	require.NoError(t, err)
-	require.Len(t, backups, 3)
 }
 
 func TestGetBackupsReturnsSortedByCreated(t *testing.T) {

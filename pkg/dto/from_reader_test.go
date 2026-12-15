@@ -201,10 +201,6 @@ func TestNewClusterFromReader_InvalidYAML(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestNewBackupDetailsFromModel_Nil(t *testing.T) {
-	assert.Nil(t, NewBackupDetailsFromModel(nil, &model.BackupConfig{}))
-}
-
 func serviceLocation(t *testing.T, configured string) model.Location {
 	t.Helper()
 	loc, err := model.ResolveTimezone(configured)

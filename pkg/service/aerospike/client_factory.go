@@ -106,7 +106,7 @@ func (f *clientFactory) resolveClusterPassword(
 	ctx context.Context,
 	creds *model.Credentials,
 ) (*string, error) {
-	if creds == nil || isPKIAuthMode(creds) {
+	if isPKIAuthMode(creds) {
 		return nil, nil
 	}
 

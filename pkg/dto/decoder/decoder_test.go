@@ -258,23 +258,3 @@ func TestDeserialize_UnsupportedFormat(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unsupported format")
 }
-
-func TestDeserialize_NilReader(t *testing.T) {
-	setupTest(t)
-
-	var result TestStruct
-
-	err := Deserialize(&result, nil, JSON)
-
-	require.Error(t, err)
-}
-
-func TestDeserialize_NilTarget(t *testing.T) {
-	setupTest(t)
-
-	jsonStr := `{"id": 1, "name": "test"}`
-
-	err := Deserialize(nil, strings.NewReader(jsonStr), YAML)
-
-	require.Error(t, err)
-}

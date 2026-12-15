@@ -246,10 +246,6 @@ func (cm *clientManager) GetScanClient(
 	localLimiter syncutil.Limiter,
 	logger *slog.Logger,
 ) (Client, error) {
-	if cluster == nil {
-		return nil, errors.New("cluster is nil")
-	}
-
 	clusterKey := cluster.Hash()
 
 	// An entry closed between LoadOrStore and acquire is on its way out of the map: its closer

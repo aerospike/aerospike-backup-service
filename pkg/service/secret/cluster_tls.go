@@ -37,7 +37,7 @@ func NewClusterTLSResolver(resolver Resolver) ClusterTLSResolver {
 func (r *clusterTLSResolver) Resolve(
 	ctx context.Context, cluster *model.AerospikeCluster,
 ) (model.TLS, error) {
-	if cluster == nil || cluster.TLS == nil {
+	if cluster.TLS == nil {
 		return model.TLS{}, nil
 	}
 

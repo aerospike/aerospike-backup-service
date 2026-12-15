@@ -128,9 +128,6 @@ func (p *BackupPolicy) Validate() error {
 // ValidateBackupPolicyParallelism checks that an explicitly set policy parallel value
 // does not exceed the cluster max-parallel-scans limit.
 func ValidateBackupPolicyParallelism(policy *model.BackupPolicy, cluster *model.AerospikeCluster) error {
-	if cluster == nil || policy == nil {
-		return nil
-	}
 	if cluster.MaxParallelScans != nil && policy.Parallel != nil && *cluster.MaxParallelScans < *policy.Parallel {
 		return fmt.Errorf("backup policy parallelism %d exceeds cluster max parallelism %d",
 			*policy.Parallel, *cluster.MaxParallelScans)
@@ -187,10 +184,6 @@ func durationToMillis(duration *time.Duration) *int64 {
 }
 
 func NewBackupPolicyFromModel(m *model.BackupPolicy) *BackupPolicy {
-	if m == nil {
-		return nil
-	}
-
 	b := &BackupPolicy{}
 	b.fromModel(m)
 	return b

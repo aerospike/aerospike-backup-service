@@ -135,3 +135,10 @@ func TestEncryptionPolicy_ToLibraryPolicy_Nil(t *testing.T) {
 
 	assert.Nil(t, policy.ToLibraryPolicy())
 }
+
+func TestEncryptionPolicy_GetModeOrDefault(t *testing.T) {
+	var unset *EncryptionPolicy
+
+	assert.Equal(t, EncryptionModeNone, unset.GetModeOrDefault())
+	assert.Equal(t, EncryptionModeAES256, (&EncryptionPolicy{Mode: EncryptionModeAES256}).GetModeOrDefault())
+}
