@@ -25,6 +25,15 @@ type CompressionPolicy struct {
 	Level int32
 }
 
+// GetModeOrDefault returns the compression mode, or CompressionModeNone when no policy is set.
+func (p *CompressionPolicy) GetModeOrDefault() CompressionMode {
+	if p == nil {
+		return CompressionModeNone
+	}
+
+	return p.Mode
+}
+
 // ToLibraryPolicy converts the policy into its backup-go representation.
 // A nil policy yields nil, which backup-go reads as "no compression".
 func (p *CompressionPolicy) ToLibraryPolicy() *backup.CompressionPolicy {
