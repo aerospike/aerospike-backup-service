@@ -69,10 +69,10 @@ server image, and skips when it has neither:
 - `ABS_IT_FEATURES_CONF`: the Enterprise feature key file.
   Default: `~/work/aerospike-server-enterprise/etc/features.conf`.
 
-The other suites start `aerospike/aerospike-server-enterprise:8.1`, or the image
-`ABS_IT_AEROSPIKE_IMAGE` names. On pull requests, the `Integration test` workflow runs every suite
-against server images from JFrog: the nightly master build, and the 8.2.1.0 build for the
-server-side backup suite.
+The other suites start `aerospike/aerospike-server-enterprise:8.2.1.0`, or the image
+`ABS_IT_AEROSPIKE_IMAGE` names, which must be 8.2.1 or later for the TLS 1.3 test. On pull
+requests, the `Integration test` workflow runs every suite against server images from JFrog: the
+nightly master build, and the 8.2.1.0 build for the server-side backup suite.
 
 A restore goes into the cluster the backup came from, so a test changes or empties the namespace
 between the backup and the restore: the restore shows in what it changes. Each check a scan

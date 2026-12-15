@@ -523,3 +523,34 @@ func setupLocalBackupCatalog(t *testing.T) (BackupCatalog, PathService, *model.B
 	return NewBackupCatalog(pathService,
 		storage.NewOperations(storage.NewLocalStorageAccessor())), pathService, routine
 }
+
+func TestPathsRelativeToStorage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		prefix string
+		path   string
+		want   string
+	}{
+		{name: "relative prefix", prefix: "base", path: "base/daily/metadata.yaml", want: "daily/metadata.yaml"},
+		{name: "absolute prefix", prefix: "/abs/base", path: "/abs/base/daily/metadata.yaml", want: "daily/metadata.yaml"},
+		{name: "storage root", prefix: ".", path: "daily/metadata.yaml", want: "daily/metadata.yaml"},
+		{name: "dot folder under the root", prefix: ".", path: ".daily/metadata.yaml", want: ".daily/metadata.yaml"},
+		{name: "dot folder under a prefix", prefix: "base", path: "base/.daily/metadata.yaml", want: ".daily/metadata.yaml"},
+		{
+			name:   "folder sharing the prefix's start",
+			prefix: "base",
+			path:   "basement/metadata.yaml",
+			want:   "basement/metadata.yaml",
+		},
+		{name: "filesystem root", prefix: "/", path: "/daily/metadata.yaml", want: "daily/metadata.yaml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, []string{tt.want}, pathsRelativeToStorage([]string{tt.path}, tt.prefix))
+		})
+	}
+}
