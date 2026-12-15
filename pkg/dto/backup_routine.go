@@ -10,6 +10,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/cron"
 	as "github.com/aerospike/aerospike-client-go/v8"
+	"github.com/aerospike/backup-go"
 )
 
 const maxChunks = 10_000
@@ -200,17 +201,17 @@ func validateCron(expression string) error {
 	return err
 }
 
+// validatePartitionList accepts partition IDs and ranges that backup-go also parses: every
+// backup of the routine parses the list with it, so a list it rejects fails every backup.
 func validatePartitionList(partitionList string) error {
 	if partitionList == "" {
 		return nil // empty list is valid
 	}
+	if _, err := backup.ParsePartitionFilterListString("", partitionList); err != nil {
+		return err
+	}
 
 	for entry := range strings.SplitSeq(partitionList, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			return errors.New("empty entry in partition list")
-		}
-
 		if err := validatePartitionEntry(entry); err != nil {
 			return err
 		}
