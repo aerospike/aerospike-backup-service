@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
 	"net"
@@ -344,6 +345,35 @@ func TestVerifyClientLeafFailClosed(t *testing.T) {
 	t.Run("no verified chain", func(t *testing.T) {
 		require.ErrorIs(t, (&crlIndex{}).verifyClientLeaf(tls.ConnectionState{}, now), errNoVerifiedChain)
 	})
+}
+
+func TestLoadCRLsRefusesDeltaCRL(t *testing.T) {
+	pki := createTestPKI(t, 1)
+	now := time.Now()
+	base := filepath.Join(t.TempDir(), "base.pem")
+	pki.writeCRL(
+		t, base, []*big.Int{pki.clients[0].cert.SerialNumber},
+		now.Add(-time.Minute), now.Add(time.Hour), 1, true,
+	)
+
+	baseNumber, err := asn1.Marshal(big.NewInt(1))
+	require.NoError(t, err)
+	deltaDER, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+		Number:     big.NewInt(2),
+		ThisUpdate: now.Add(-time.Minute),
+		NextUpdate: now.Add(time.Hour),
+		ExtraExtensions: []pkix.Extension{
+			{Id: oidDeltaCRLIndicator, Critical: true, Value: baseNumber},
+		},
+	}, pki.caCert, pki.caKey)
+	require.NoError(t, err)
+
+	bundle := append(readFile(t, base), pem.EncodeToMemory(&pem.Block{Type: pemCRLType, Bytes: deltaDER})...)
+	path := filepath.Join(t.TempDir(), "bundle.pem")
+	require.NoError(t, os.WriteFile(path, bundle, 0o600))
+
+	_, err = loadCRLs(path)
+	require.ErrorContains(t, err, "delta CRL")
 }
 
 func TestVerifyPrefersHigherCRLNumber(t *testing.T) {

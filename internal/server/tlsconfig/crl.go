@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +17,9 @@ import (
 )
 
 const pemCRLType = "X509 CRL"
+
+// oidDeltaCRLIndicator is the critical extension that marks a delta CRL (RFC 5280, 5.2.4).
+var oidDeltaCRLIndicator = asn1.ObjectIdentifier{2, 5, 29, 27}
 
 var (
 	errCertificateRevoked = errors.New("client certificate is revoked")
@@ -78,10 +84,21 @@ func parseCRLs(data []byte, path string) ([]*x509.RevocationList, error) {
 		if parseErr != nil {
 			return nil, fmt.Errorf("client CRL file %q contains an invalid CRL: %w", path, parseErr)
 		}
+		if isDeltaCRL(list) {
+			return nil, fmt.Errorf("client CRL file %q contains a delta CRL; only full CRLs are supported", path)
+		}
 		lists = append(lists, list)
 	}
 
 	return lists, nil
+}
+
+// isDeltaCRL reports whether the list holds only the revocations added since its base CRL,
+// so it cannot answer for the issuer on its own.
+func isDeltaCRL(list *x509.RevocationList) bool {
+	return slices.ContainsFunc(list.Extensions, func(ext pkix.Extension) bool {
+		return ext.Id.Equal(oidDeltaCRLIndicator)
+	})
 }
 
 func indexCRL(list *x509.RevocationList) *indexedCRL {
