@@ -4,18 +4,22 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
 	"github.com/reugn/go-quartz/quartz"
 )
 
+const namespaceCheckTimeout = time.Minute
+
 // ConfigApplier reschedules jobs, checks namespaces and refreshes backup history for the
 // routines that a configuration change invalidated.
 type ConfigApplier interface {
-	// ApplyNewConfig reschedules the jobs of every invalidated routine, warns about namespaces
-	// its source cluster does not have, and queues a history sync for those that still exist.
-	// The sync runs once the registry is started.
+	// ApplyNewConfig reschedules the jobs of every invalidated routine, and for those that
+	// still exist starts a namespace check and queues a history sync. It waits for neither:
+	// the check warns about missing namespaces on its own, and the sync runs once the
+	// registry is started.
 	ApplyNewConfig(ctx context.Context)
 }
 
@@ -73,10 +77,20 @@ func (a *configApplier) ApplyNewConfig(ctx context.Context) {
 
 	// Advisory: a routine whose cluster lacks a namespace is scheduled all the same and only
 	// warned about, so only the routines that changed are checked, not the whole configuration.
-	a.nsValidator.Validate(ctx, routinesToApply)
+	// The check runs aside, so an unreachable cluster delays neither startup nor the request.
+	go a.validateNamespaces(ctx, routinesToApply)
 
 	// Scan existing backups only for routines that were invalidated and still exist.
 	a.registry.RequestHistorySync(routineNames(routinesToApply))
+}
+
+// validateNamespaces outlives the request that changed the configuration, so its own
+// timeout bounds it instead.
+func (a *configApplier) validateNamespaces(ctx context.Context, routines []*model.BackupRoutine) {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), namespaceCheckTimeout)
+	defer cancel()
+
+	a.nsValidator.Validate(checkCtx, routines)
 }
 
 // clearPeriodicSchedulerJobs deletes only scheduled jobs that correspond to invalidated routines.

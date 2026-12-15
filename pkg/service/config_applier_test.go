@@ -137,10 +137,13 @@ func TestConfigApplier_ApplyNewConfig_ValidatesAppliedRoutinesOnly(t *testing.T)
 	registry.EXPECT().RequestHistorySync([]string{"changed"})
 
 	nsValidator := aerospike.NewMockNamespaceValidator(ctrl)
+	// The cluster never answers, like a seed that drops packets: ApplyNewConfig returns anyway.
+	validated := make(chan []*model.BackupRoutine)
+	release := make(chan struct{})
 	nsValidator.EXPECT().Validate(gomock.Any(), gomock.Any()).Do(
 		func(_ context.Context, routines []*model.BackupRoutine) {
-			require.Len(t, routines, 1)
-			require.Equal(t, "changed", routines[0].Name)
+			validated <- routines
+			<-release
 		})
 
 	applier := NewConfigApplier(
@@ -151,6 +154,11 @@ func TestConfigApplier_ApplyNewConfig_ValidatesAppliedRoutinesOnly(t *testing.T)
 	)
 
 	applier.ApplyNewConfig(t.Context())
+
+	routines := <-validated
+	close(release)
+	require.Len(t, routines, 1)
+	require.Equal(t, "changed", routines[0].Name)
 }
 
 func noopNamespaceValidator(ctrl *gomock.Controller) aerospike.NamespaceValidator {
