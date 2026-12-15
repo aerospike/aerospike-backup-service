@@ -338,7 +338,9 @@ func Test_Close_DuringFailingHealthCheck(t *testing.T) {
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(healthyBackupClient, nil)
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(deadBackupClient, nil)
 
-	manager := NewClientManager(clientFactory, 10*time.Second)
+	// The released client stays cached; the delay outlasts the test binary, so the idle close
+	// never reaches the mock after the test is over.
+	manager := NewClientManager(clientFactory, time.Hour)
 
 	healthyClient, err := manager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
