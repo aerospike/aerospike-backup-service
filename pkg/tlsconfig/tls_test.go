@@ -113,6 +113,15 @@ func TestNewTLSConfig(t *testing.T) {
 		assert.Equal(t, uint16(tls.VersionTLS12), cfg.MinVersion, "Default MinVersion should be TLS 1.2")
 	})
 
+	t.Run("With Protocols", func(t *testing.T) {
+		for protocols, version := range protocolMap {
+			cfg, err := NewTLSConfig(&model.TLS{Protocols: protocols})
+			require.NoError(t, err)
+			assert.Equal(t, version, cfg.MinVersion, protocols)
+			assert.Equal(t, version, cfg.MaxVersion, protocols)
+		}
+	})
+
 	t.Run("With Server Name", func(t *testing.T) {
 		serverName := "my.test.server"
 		cfg, err := NewTLSConfig(&model.TLS{ClientTLS: model.ClientTLS{Name: serverName}})

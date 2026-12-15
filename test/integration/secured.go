@@ -429,11 +429,12 @@ func (s *SecuredClusterSuite) waitForTLS(host string, port int, profile authProf
 	s.Require().True(ok, "TLS connection to %s: %v", address, last)
 }
 
-// requireTLS12Refused checks that the node turns a TLS 1.2 handshake down. Without
-// that, a backup with ABS's default protocols could have fallen back to TLS 1.2.
-func (s *SecuredClusterSuite) requireTLS12Refused(seed dto.SeedNode) {
-	config := s.handshakeConfig(profileServerTLS13)
-	config.MaxVersion = tls.VersionTLS12
+// requireVersionRefused checks that the node refuses a handshake at version. Without
+// that, a backup with ABS's default protocols could have run over that version.
+func (s *SecuredClusterSuite) requireVersionRefused(seed dto.SeedNode, version uint16) {
+	config := s.handshakeConfig(profileServerTLS)
+	config.MinVersion = version
+	config.MaxVersion = version
 	address := fmt.Sprintf("%s:%d", seed.HostName, seed.Port)
 
 	dialer := tls.Dialer{Config: config}
@@ -442,7 +443,7 @@ func (s *SecuredClusterSuite) requireTLS12Refused(seed dto.SeedNode) {
 		_ = conn.Close()
 	}
 
-	s.Require().ErrorContains(err, "protocol version", "TLS 1.2 handshake with %s", address)
+	s.Require().ErrorContains(err, "protocol version", "%s handshake with %s", tls.VersionName(version), address)
 }
 
 // handshakeConfig is what a client of a node with this profile needs to complete a

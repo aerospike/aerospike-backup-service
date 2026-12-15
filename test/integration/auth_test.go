@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"crypto/tls"
 	"os"
 	"path/filepath"
 
@@ -67,6 +68,7 @@ func (s *AuthSuite) TestInternalPlain() {
 // TLS 1.2.
 func (s *AuthSuite) TestInternalServerTLS() {
 	node := s.startSecuredNode(profileServerTLS)
+	s.requireVersionRefused(node.Seed, tls.VersionTLS13)
 
 	s.Run("TLSv1.2", func() {
 		s.assertBackupRestoreOverServerTLS(node, protocolTLS12)
@@ -81,7 +83,7 @@ func (s *AuthSuite) TestInternalServerTLS() {
 // TLS 1.3, so each backup and restore that completes ran over TLS 1.3.
 func (s *AuthSuite) TestInternalServerTLS13() {
 	node := s.startSecuredNode(profileServerTLS13)
-	s.requireTLS12Refused(node.Seed)
+	s.requireVersionRefused(node.Seed, tls.VersionTLS12)
 
 	s.Run("default protocols", func() {
 		s.assertBackupRestoreOverServerTLS(node, "")
