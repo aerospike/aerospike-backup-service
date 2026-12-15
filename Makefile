@@ -207,12 +207,14 @@ lint:
 
 # Production packages only: skip tests, generated mocks, the docs generator, and
 # out-of-module code (stdlib/deps). NilAway otherwise traces into net/http and similar.
+# -experimental-struct-init-v2 also reports pointer fields a struct literal leaves unset.
 .PHONY: nilaway
 nilaway: submodules
 	set -euo pipefail; \
 	packages="$$($(GO) list ./... | grep -vE '/(build/docs|docs)$$')"; \
 	$(GO) run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VERSION) \
 		-test=false \
+		-experimental-struct-init-v2 \
 		-exclude-test-files \
 		-exclude-file-docstrings='Code generated' \
 		-include-pkgs=$$($(GO) list -m) \
