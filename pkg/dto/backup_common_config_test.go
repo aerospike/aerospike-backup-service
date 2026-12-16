@@ -45,3 +45,26 @@ func TestBackupCommonConfig_Validate_RejectsUnknownBackupMode(t *testing.T) {
 
 	require.ErrorContains(t, err, "backup-mode")
 }
+
+func TestBackupCommonConfig_MaxConcurrentBackups(t *testing.T) {
+	t.Run("round trip", func(t *testing.T) {
+		original := &BackupCommonConfig{MaxConcurrentBackups: new(4)}
+		require.NoError(t, original.Validate())
+
+		var restored BackupCommonConfig
+		restored.fromModel(original.ToModel())
+
+		assert.Equal(t, new(4), restored.MaxConcurrentBackups)
+	})
+
+	t.Run("not set means unlimited", func(t *testing.T) {
+		config := &BackupCommonConfig{}
+		require.NoError(t, config.Validate())
+		assert.Nil(t, config.ToModel().MaxConcurrentBackups)
+	})
+
+	t.Run("zero is rejected", func(t *testing.T) {
+		config := &BackupCommonConfig{MaxConcurrentBackups: new(0)}
+		assert.ErrorContains(t, config.Validate(), "max-concurrent-backups")
+	})
+}

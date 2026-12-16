@@ -9,6 +9,7 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
 
@@ -62,7 +63,8 @@ func TestRunFullBackupInternal_Success(t *testing.T) {
 	mockStartController := NewMockStartController(ctrl)
 	mockStartController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeFull)
 }
@@ -85,7 +87,8 @@ func TestRunFullBackupInternal_SkipWhenBackupInProgress(t *testing.T) {
 		Report(routine.Name, model.BackupTypeFull, gomock.Any(), skipReason, gomock.Any())
 
 	mockRunner := NewMockRoutineBackupRunner(ctrl)
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeFull)
 }
@@ -110,7 +113,8 @@ func TestRunFullBackupInternal_ClientConnectionFailure(t *testing.T) {
 	mockReporter.EXPECT().
 		Report(routine.Name, model.BackupTypeFull, gomock.Any(), connectionError, gomock.Any())
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeFull)
 }
@@ -134,7 +138,8 @@ func TestRunFullBackupInternal_ContextCanceled(t *testing.T) {
 	mockReporter.EXPECT().
 		Report(routine.Name, model.BackupTypeFull, gomock.Any(), context.Canceled, gomock.Any())
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeFull)
 }
@@ -165,7 +170,8 @@ func TestRunIncrementalBackup_Skip(t *testing.T) {
 		Report(routine.Name, model.BackupTypeIncremental, gomock.Any(), skipReason, gomock.Any())
 
 	mockRunner := NewMockRoutineBackupRunner(ctrl)
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeIncremental)
 }
@@ -196,7 +202,8 @@ func TestRunIncrementalBackup_ContextCanceled(t *testing.T) {
 		context.DeadlineExceeded, gomock.Any(),
 	)
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeIncremental)
 }
@@ -273,7 +280,8 @@ func TestRunIncrementalBackup_CumulativeMode(t *testing.T) {
 	startController := NewMockStartController(ctrl)
 	startController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, startController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, startController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeIncremental)
 }
@@ -318,7 +326,141 @@ func runIncrementalBackupSuccess(t *testing.T, state model.RoutineState, routine
 	startController := NewMockStartController(ctrl)
 	startController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
 
-	p := NewBackupOrchestrator(mockRegistry, mockCompletionHandler, mockReporter, startController, mockRunner)
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, startController, mockRunner, nil)
 
 	p.Backup(t.Context(), routine, now, model.BackupTypeIncremental)
+}
+
+func TestBackup_QueuedUntilSlotIsFree(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	routine := testRoutine()
+	fireTime := time.Now().Add(-time.Hour)
+
+	mockRegistry := NewMockBackupStateRegistry(ctrl)
+	mockCompletionHandler := NewMockBackupCompletionHandler(ctrl)
+	mockReporter := NewMockBackupReporter(ctrl)
+	mockRunner := NewMockRoutineBackupRunner(ctrl)
+	op := newBackupHandler(ctrl)
+
+	queued := make(chan struct{})
+	gomock.InOrder(
+		mockRegistry.EXPECT().
+			BackupStarted(routineName, model.BackupTypeFull, gomock.AssignableToTypeOf(queuedBackup{})).
+			Do(func(string, model.BackupType, RoutineBackupHandler) { close(queued) }),
+		mockRegistry.EXPECT().BackupFailed(routineName, model.BackupTypeFull),
+		mockRunner.EXPECT().Run(gomock.Any(), routine, gomock.Any(), gomock.Any()).
+			Do(func(_ context.Context, _ *model.BackupRoutine, spec model.BackupRunSpec, _ *slog.Logger) {
+				// The run is stamped with the time it left the queue, not the time it was due.
+				assert.WithinDuration(t, time.Now(), spec.StartTime, time.Minute)
+			}).
+			Return(op, nil),
+		mockRegistry.EXPECT().BackupStarted(routineName, model.BackupTypeFull, op),
+	)
+	mockCompletionHandler.EXPECT().
+		OnSuccess(gomock.Any(), routine, model.BackupTypeFull, gomock.Any(), gomock.Any())
+	mockReporter.EXPECT().
+		Report(routine.Name, model.BackupTypeFull, gomock.Any(), nil, gomock.Any())
+
+	mockStartController := NewMockStartController(ctrl)
+	mockStartController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
+
+	p := NewBackupOrchestrator(
+		mockRegistry, mockCompletionHandler, mockReporter, mockStartController, mockRunner, new(1))
+	slots := p.(*backupOrchestrator).slots
+	require.True(t, slots.TryAcquire(1)) // another backup holds the only slot
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.Backup(t.Context(), routine, fireTime, model.BackupTypeFull)
+	}()
+
+	<-queued
+	slots.Release(1)
+	<-done
+
+	assert.True(t, slots.TryAcquire(1), "the finished backup gives its slot back")
+}
+
+func TestBackup_CanceledWhileQueued(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	routine := testRoutine()
+
+	mockRegistry := NewMockBackupStateRegistry(ctrl)
+	mockRegistry.EXPECT().
+		BackupStarted(routineName, model.BackupTypeFull, gomock.Any()).
+		Do(func(_ string, _ model.BackupType, handler RoutineBackupHandler) { handler.Cancel() })
+	mockRegistry.EXPECT().BackupFailed(routineName, model.BackupTypeFull)
+
+	mockReporter := NewMockBackupReporter(ctrl)
+	mockReporter.EXPECT().
+		Report(routine.Name, model.BackupTypeFull, time.Duration(0), context.Canceled, gomock.Any())
+
+	mockStartController := NewMockStartController(ctrl)
+	mockStartController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
+
+	p := NewBackupOrchestrator(
+		mockRegistry,
+		NewMockBackupCompletionHandler(ctrl),
+		mockReporter,
+		mockStartController,
+		NewMockRoutineBackupRunner(ctrl), // never asked to run
+		new(1),
+	)
+	slots := p.(*backupOrchestrator).slots
+	require.True(t, slots.TryAcquire(1)) // another backup holds the only slot
+
+	p.Backup(t.Context(), routine, time.Now(), model.BackupTypeFull)
+
+	assert.False(t, slots.TryAcquire(1), "a backup that left the queue holds no slot")
+}
+
+// TestBackup_RoutineCancelReachesQueuedBackup runs the queue against the real registry: canceling
+// the routine's backups is what the cancel and disable endpoints do.
+func TestBackup_RoutineCancelReachesQueuedBackup(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	routine := testRoutine()
+	registry := newTestBackupStateRegistry(NewMockHistoryManager(ctrl), &model.Config{})
+
+	mockReporter := NewMockBackupReporter(ctrl)
+	mockReporter.EXPECT().
+		Report(routine.Name, model.BackupTypeFull, time.Duration(0), context.Canceled, gomock.Any())
+
+	mockStartController := NewMockStartController(ctrl)
+	mockStartController.EXPECT().TryStart(gomock.Any(), gomock.Any(), gomock.Any()).Return(func() {}, nil)
+
+	p := NewBackupOrchestrator(
+		registry,
+		NewMockBackupCompletionHandler(ctrl),
+		mockReporter,
+		mockStartController,
+		NewMockRoutineBackupRunner(ctrl), // never asked to run
+		new(1),
+	)
+	require.True(t, p.(*backupOrchestrator).slots.TryAcquire(1)) // another backup holds the only slot
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.Backup(t.Context(), routine, time.Now(), model.BackupTypeFull)
+	}()
+
+	// The cancel is repeated until it finds the backup in the queue.
+	require.Eventually(t, func() bool {
+		registry.Cancel(routine.Name)
+
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, 5*time.Second, time.Millisecond)
+
+	tracker, _ := registry.trackers.Load(routine.Name)
+	assert.Empty(t, tracker.handlers, "the queue entry is gone")
 }

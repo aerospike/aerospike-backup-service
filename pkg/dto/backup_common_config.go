@@ -29,6 +29,10 @@ type BackupCommonConfig struct {
 	// * server: the Aerospike server writes the backup to S3 storage itself.
 	// Changing the mode requires a restart.
 	BackupMode BackupMode `yaml:"backup-mode,omitempty" json:"backup-mode,omitempty" enums:"scan,server" default:"scan" extensions:"x-nullable"` //nolint:lll
+	// The maximum number of backups (full and incremental, of all routines) running at the
+	// same time (optional). A backup over the limit waits in a queue for a free slot.
+	// Not set: unlimited. Changing the limit requires a restart.
+	MaxConcurrentBackups *int `yaml:"max-concurrent-backups,omitempty" json:"max-concurrent-backups,omitempty" example:"10" minimum:"1" extensions:"x-nullable"` //nolint:lll
 }
 
 // Validate validates the backup subsection configuration.
@@ -45,7 +49,11 @@ func (b *BackupCommonConfig) Validate() error {
 		return err
 	}
 
-	return b.BackupMode.Validate()
+	if err := b.BackupMode.Validate(); err != nil {
+		return err
+	}
+
+	return validatePositive("max-concurrent-backups", b.MaxConcurrentBackups)
 }
 
 func (b *BackupCommonConfig) ToModel() *model.BackupCommonConfig {
@@ -54,9 +62,10 @@ func (b *BackupCommonConfig) ToModel() *model.BackupCommonConfig {
 	}
 
 	return &model.BackupCommonConfig{
-		TimestampFormat: b.TimestampFormat.ToModel(),
-		Timezone:        b.ScheduleTimezone.ToServiceLocation(),
-		BackupMode:      b.BackupMode.ToModel(),
+		TimestampFormat:      b.TimestampFormat.ToModel(),
+		Timezone:             b.ScheduleTimezone.ToServiceLocation(),
+		BackupMode:           b.BackupMode.ToModel(),
+		MaxConcurrentBackups: b.MaxConcurrentBackups,
 	}
 }
 
@@ -64,6 +73,7 @@ func (b *BackupCommonConfig) fromModel(m *model.BackupCommonConfig) {
 	b.TimestampFormat = NewTimestampFormatFromModel(m.TimestampFormat)
 	b.ScheduleTimezone = ScheduleTimezone(m.Timezone.Configured)
 	b.BackupMode = NewBackupModeFromModel(m.BackupMode)
+	b.MaxConcurrentBackups = m.MaxConcurrentBackups
 }
 
 // Compare compares two BackupCommonConfig instances and returns detailed errors.
@@ -81,5 +91,6 @@ func (b *BackupCommonConfig) Compare(other *BackupCommonConfig) error {
 		compareValues("TimestampFormat", b.TimestampFormat, other.TimestampFormat),
 		compareValues("ScheduleTimezone", b.ScheduleTimezone, other.ScheduleTimezone),
 		compareValues("BackupMode", b.BackupMode, other.BackupMode),
+		comparePointers("MaxConcurrentBackups", b.MaxConcurrentBackups, other.MaxConcurrentBackups),
 	)
 }
