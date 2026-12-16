@@ -10,6 +10,8 @@ type BackupCommonConfig struct {
 	Timezone Location
 	// BackupMode selects scan or server backup for the whole service instance.
 	BackupMode BackupMode
+	// MaxConcurrentBackups limits the backups running at the same time; nil means no limit.
+	MaxConcurrentBackups *int
 }
 
 // GetBackupModeOrDefault returns the configured backup mode, or scan when none is set.

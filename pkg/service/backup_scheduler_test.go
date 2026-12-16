@@ -83,6 +83,7 @@ func TestScheduleRoutines(t *testing.T) {
 				nil,
 				nil,
 				nil,
+				nil,
 			))
 			bs.ScheduleRoutines(routines)
 		})
@@ -116,7 +117,7 @@ func TestScheduleRoutines_UsesRoutineTimezone(t *testing.T) {
 
 	backupScheduler := NewBackupScheduler(
 		scheduler,
-		NewBackupOrchestrator(nil, nil, nil, nil, nil),
+		NewBackupOrchestrator(nil, nil, nil, nil, nil, nil),
 	)
 	backupScheduler.ScheduleRoutines([]*model.BackupRoutine{routine})
 }
@@ -127,7 +128,7 @@ func TestBackupScheduler_DeleteJob(t *testing.T) {
 	scheduler := NewMockJobScheduler(ctrl)
 	scheduler.EXPECT().DeleteJob(key).Return(nil)
 
-	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil))
+	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil))
 	require.NoError(t, bs.DeleteJob(key))
 }
 
@@ -140,7 +141,7 @@ func TestBackupScheduler_TriggerAdHocFullBackup(t *testing.T) {
 		gomock.Any(),
 	).Return(nil)
 
-	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil))
+	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil))
 	require.NoError(t, bs.TriggerAdHocFullBackup(routine, time.Second))
 }
 
@@ -153,7 +154,7 @@ func TestBackupScheduler_TriggerAdHocIncrementalBackup(t *testing.T) {
 		gomock.Any(),
 	).Return(nil)
 
-	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil))
+	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil))
 	require.NoError(t, bs.TriggerAdHocIncrementalBackup(routine, time.Second))
 }
 
@@ -174,7 +175,7 @@ func TestBackupScheduler_TriggerAdHocBackup_EnforcesMinimumDelay(t *testing.T) {
 		}),
 	).Return(nil)
 
-	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil))
+	bs := NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil))
 	require.NoError(t, bs.TriggerAdHocFullBackup(routine, 0))
 }
 

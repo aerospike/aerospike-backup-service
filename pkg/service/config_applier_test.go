@@ -17,7 +17,7 @@ func TestConfigApplier_ApplyNewConfig_NoInvalidations(t *testing.T) {
 	scheduler := NewMockJobScheduler(ctrl)
 
 	applier := NewConfigApplier(
-		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil)),
+		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil)),
 		NewMockBackupStateRegistry(ctrl),
 		noopNamespaceValidator(ctrl),
 		cfg,
@@ -47,7 +47,7 @@ func TestConfigApplier_ApplyNewConfig_ReschedulesInvalidatedRoutine(t *testing.T
 	registry.EXPECT().RequestHistorySync(gomock.Len(1))
 
 	applier := NewConfigApplier(
-		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil)),
+		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil)),
 		registry,
 		noopNamespaceValidator(ctrl),
 		cfg,
@@ -70,7 +70,7 @@ func TestConfigApplier_ApplyNewConfig_SkipsDeletedRoutine(t *testing.T) {
 	registry.EXPECT().RequestHistorySync(gomock.Len(0))
 
 	applier := NewConfigApplier(
-		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil)),
+		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil)),
 		registry,
 		noopNamespaceValidator(ctrl),
 		cfg,
@@ -105,7 +105,7 @@ func TestConfigApplier_ApplyNewConfig_ScheduleFailureDoesNotStopOthers(t *testin
 	registry.EXPECT().RequestHistorySync(gomock.Len(2))
 
 	applier := NewConfigApplier(
-		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil)),
+		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil)),
 		registry,
 		noopNamespaceValidator(ctrl),
 		cfg,
@@ -147,7 +147,7 @@ func TestConfigApplier_ApplyNewConfig_ValidatesAppliedRoutinesOnly(t *testing.T)
 		})
 
 	applier := NewConfigApplier(
-		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil)),
+		NewBackupScheduler(scheduler, NewBackupOrchestrator(nil, nil, nil, nil, nil, nil)),
 		registry,
 		nsValidator,
 		cfg,

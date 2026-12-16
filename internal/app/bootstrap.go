@@ -116,6 +116,7 @@ func InitComponents(
 		service.NewBackupReporter(),
 		components.startController,
 		components.routineRunner,
+		config.ServiceConfig.GetBackupCommonOrDefault().MaxConcurrentBackups,
 	)
 	backupScheduler := service.NewBackupScheduler(scheduler, backupOrchestrator)
 	configApplier := service.NewConfigApplier(backupScheduler, components.registry, nsValidator, config)

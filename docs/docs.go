@@ -2107,6 +2107,13 @@ const docTemplate = `{
                     ],
                     "x-nullable": true
                 },
+                "max-concurrent-backups": {
+                    "description": "The maximum number of backups (full and incremental, of all routines) running at the\nsame time (optional). A backup over the limit waits in a queue for a free slot.\nNot set: unlimited. Changing the limit requires a restart.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "x-nullable": true,
+                    "example": 10
+                },
                 "schedule-timezone": {
                     "description": "Timezone for evaluating backup cron expressions (optional).\nAccepted values: UTC (default), Local, or any IANA timezone name resolvable\nby Go's time.LoadLocation (for example, America/New_York or Japan).\nKeywords UTC and Local are case-insensitive; IANA names are case-sensitive.\nPrefer canonical Area/Location names: legacy aliases such as EST resolve as\nfixed UTC-5 with no DST, which is rarely what \"Eastern Time\" is meant to be.\nChanging this service-level default requires a restart.",
                     "type": "string",
