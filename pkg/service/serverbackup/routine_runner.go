@@ -315,7 +315,7 @@ type backupOperation struct {
 type namespaceProgress struct {
 	// job is the job as last reported, nil until it first reports.
 	job *model.ServerBackupJob
-	// progressPct is the job's progress in percent, as the server reports it.
+	// progressPct is the highest progress in percent the job has reported.
 	progressPct float64
 	// metrics is the job's throughput, summed across the cluster's nodes.
 	metrics models.Metrics
@@ -351,7 +351,9 @@ func (o *backupOperation) record(i int, status *infomodels.ResponseBackupState) 
 
 	ns := &o.namespaces[i]
 	ns.job = &job
-	ns.progressPct = status.ProgressPct
+	// The merged percentage falls when a node starts its part of the job late, or joins or leaves
+	// the cluster; the progress of the run must not.
+	ns.progressPct = max(ns.progressPct, status.ProgressPct)
 	ns.metrics = models.Metrics{
 		RecordsPerSecond:   status.RecsPerSec,
 		KilobytesPerSecond: status.BytesOutPerSec / 1024,
