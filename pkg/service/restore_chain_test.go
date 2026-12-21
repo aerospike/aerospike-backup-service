@@ -210,3 +210,90 @@ func TestFilterIncrementals(t *testing.T) {
 		})
 	}
 }
+
+// finishedAt returns the backup with its consistency and the time it finished, in milliseconds.
+func finishedAt(
+	backup model.BackupDetails, consistency model.BackupConsistency, finished int64,
+) model.BackupDetails {
+	backup.Consistency = consistency
+	backup.Finished = time.UnixMilli(finished)
+
+	return backup
+}
+
+// An incremental backup that started after a strict full backup and ended by the time the full one
+// did is dropped, and it does not cover an older one that ended later.
+func TestFilterIncrementals_EndedWithinFull(t *testing.T) {
+	t.Parallel()
+
+	const (
+		strict = model.BackupConsistencyStrict
+		scan   = model.BackupConsistency("")
+	)
+
+	tests := []struct {
+		name         string
+		full         model.BackupDetails
+		incrementals []model.BackupDetails
+		wantCreated  []int64
+	}{
+		{
+			name:         "ended after the strict full",
+			full:         finishedAt(backupAt("ns", 1000, 0), strict, 5000),
+			incrementals: []model.BackupDetails{finishedAt(backupAt("ns", 2000, 500), strict, 5001)},
+			wantCreated:  []int64{2000},
+		},
+		{
+			name:         "ended before the strict full",
+			full:         finishedAt(backupAt("ns", 1000, 0), strict, 5000),
+			incrementals: []model.BackupDetails{finishedAt(backupAt("ns", 2000, 500), strict, 4999)},
+			wantCreated:  []int64{},
+		},
+		{
+			name:         "ended with the strict full",
+			full:         finishedAt(backupAt("ns", 1000, 0), strict, 5000),
+			incrementals: []model.BackupDetails{finishedAt(backupAt("ns", 2000, 500), strict, 5000)},
+			wantCreated:  []int64{},
+		},
+		{
+			name:         "ended before the scan full",
+			full:         finishedAt(backupAt("ns", 1000, 0), scan, 5000),
+			incrementals: []model.BackupDetails{finishedAt(backupAt("ns", 2000, 500), scan, 4999)},
+			wantCreated:  []int64{2000},
+		},
+		{
+			name:         "ended before the fuzzy full",
+			full:         finishedAt(backupAt("ns", 1000, 0), model.BackupConsistencyFuzzy, 5000),
+			incrementals: []model.BackupDetails{finishedAt(backupAt("ns", 2000, 500), strict, 4999)},
+			wantCreated:  []int64{2000},
+		},
+		{
+			name:         "no finish time",
+			full:         finishedAt(backupAt("ns", 1000, 0), strict, 5000),
+			incrementals: []model.BackupDetails{backupAt("ns", 2000, 500)},
+			wantCreated:  []int64{2000},
+		},
+		{
+			name: "a dropped one covers no older one",
+			full: finishedAt(backupAt("ns", 1000, 0), strict, 5000),
+			incrementals: []model.BackupDetails{
+				finishedAt(backupAt("ns", 2000, 500), strict, 6000),
+				finishedAt(backupAt("ns", 3000, 500), strict, 4999),
+			},
+			wantCreated: []int64{2000},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			created := make([]int64, 0, len(tt.incrementals))
+			for _, incremental := range filterIncrementals(tt.full, tt.incrementals) {
+				created = append(created, incremental.Created.UnixMilli())
+			}
+
+			assert.Equal(t, tt.wantCreated, created)
+		})
+	}
+}

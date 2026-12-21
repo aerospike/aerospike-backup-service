@@ -131,6 +131,7 @@ func AllBackups(chains map[string]RestoreChain) []model.BackupDetails {
 
 // filterIncrementals returns the incremental backups to apply after full, oldest first: those
 // newer than full, but for any that newer ones cover, since a backup holds every change from its From.
+// Those that hold nothing full lacks are left out too.
 func filterIncrementals(
 	full model.BackupDetails, incrementals []model.BackupDetails,
 ) []model.BackupDetails {
@@ -143,6 +144,10 @@ func filterIncrementals(
 
 	for _, incr := range incrementals {
 		if !incr.Created.After(full.Created) {
+			continue
+		}
+
+		if endsWithin(full, incr) {
 			continue
 		}
 
@@ -159,6 +164,14 @@ func filterIncrementals(
 	slices.Reverse(filteredIncr)
 
 	return filteredIncr
+}
+
+// endsWithin reports whether incr holds no change that full lacks: a strict full holds every change
+// up to its Finished, and incr ended by then. The server refuses such a backup after full. One
+// with no finish time is kept, for the server to judge.
+func endsWithin(full, incr model.BackupDetails) bool {
+	return full.Consistency == model.BackupConsistencyStrict &&
+		!incr.Finished.IsZero() && !incr.Finished.After(full.Finished)
 }
 
 func splitByNamespace(backups []model.BackupDetails) map[string][]model.BackupDetails {
