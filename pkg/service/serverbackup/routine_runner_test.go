@@ -787,6 +787,18 @@ func TestBackupOperation_ReportsProgress(t *testing.T) {
 	}
 }
 
+// TestBackupOperation_ProgressNeverFalls checks that a lower percentage, as the server reports
+// when a node starts its part of the job late, does not lower the reported progress.
+func TestBackupOperation_ProgressNeverFalls(t *testing.T) {
+	t.Parallel()
+	operation := newBackupOperation(func() {}, 1)
+
+	for _, tc := range []struct{ percent, want float64 }{{40, 0.40}, {25, 0.40}, {60, 0.60}} {
+		operation.record(0, &infomodels.ResponseBackupState{JobID: fullID, ProgressPct: tc.percent})
+		assert.InDelta(t, tc.want, operation.Status().Progress, 1e-9, "after %v%%", tc.percent)
+	}
+}
+
 // TestBackupOperation_ProgressAcrossNamespaces checks that every namespace of a run weighs the
 // same, that one whose job has not reported counts as not started, and that a finished one counts
 // whole whatever its job last reported.
