@@ -56,12 +56,12 @@ github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAw
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/aerospike/aerospike-client-go/v8 v8.9.0 h1:SKcGzskEaq1ewOB8dX233hDVp/n7UXnfGG1353iez70=
-github.com/aerospike/aerospike-client-go/v8 v8.9.0/go.mod h1:c/IWx9hALIo6sD4aXP/9C5zMp937vJdskNytuVWdqvc=
+github.com/aerospike/aerospike-client-go/v8 v8.11.0 h1:POidyEB4vFgmkelshPZfCHORIrZy4jwhjWHSBTS1mnc=
+github.com/aerospike/aerospike-client-go/v8 v8.11.0/go.mod h1:2A/qxF4CgNJ1mXNK72EaPZJRP7Q0cOr5zBSTnKM1xps=
 github.com/aerospike/aerospike-management-lib v1.12.0 h1:KjZ40EDw7nTZcTzlX1RzjPSjEzPTFFAf9aWFZynFP8g=
 github.com/aerospike/aerospike-management-lib v1.12.0/go.mod h1:uti1Rz/ZRolcVZulKsi9AqQCqBl241M7w/ps87tNab0=
-github.com/aerospike/backup-go v0.13.1-0.20261214091859-6e9ff70618b3 h1:rSUWsbTIh5DpE/DVZMa0zF4Z4ooNtxDptvIi5LG6FJg=
-github.com/aerospike/backup-go v0.13.1-0.20261214091859-6e9ff70618b3/go.mod h1:VZAf0Ug9dHzq+fbJi7IrWLg70TA67l3KTTEOEsv23jY=
+github.com/aerospike/backup-go v0.13.1-0.20261223093532-ff5f0223839e h1:RQmkLoVle4DkAwkNLDD6rQ3HiN9MjJRaPx5HdzHT6o4=
+github.com/aerospike/backup-go v0.13.1-0.20261223093532-ff5f0223839e/go.mod h1:1eTOumO36BCSVNROcxFw2Q+R8Yxhij/6zmgTjzB1NkI=
 github.com/aerospike/tools-common-go v0.5.1 h1:eNkuhlhPaoLnhR+Rkijb7iAeF8TC2rGBqiYECQok8DA=
 github.com/aerospike/tools-common-go v0.5.1/go.mod h1:S8/hmfEpAja2Nr8sotp9GCS/994CzxgCrd5hp67n56o=
 github.com/andybalholm/brotli v1.2.3 h1:8H1qwOkl2LPfjf3YezB90JnCliZb6SInJ/OJkEbA5NQ=
