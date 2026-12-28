@@ -369,6 +369,21 @@ func (mr *MockInfoGetterMockRecorder) SupportsBatchWrite(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SupportsBatchWrite", reflect.TypeOf((*MockInfoGetter)(nil).SupportsBatchWrite), ctx)
 }
 
+// SupportsVectorDataType mocks base method.
+func (m *MockInfoGetter) SupportsVectorDataType(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SupportsVectorDataType", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SupportsVectorDataType indicates an expected call of SupportsVectorDataType.
+func (mr *MockInfoGetterMockRecorder) SupportsVectorDataType(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SupportsVectorDataType", reflect.TypeOf((*MockInfoGetter)(nil).SupportsVectorDataType), ctx)
+}
+
 // MockAerospikeClient is a mock of AerospikeClient interface.
 type MockAerospikeClient struct {
 	ctrl     *gomock.Controller
