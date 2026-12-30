@@ -3,6 +3,30 @@
 Upgrade notes and breaking changes between releases. For a terser, dated list of what shipped in each release, see
 [CHANGELOG.md](../CHANGELOG.md).
 
+## v3.7 -> v3.8
+
+#### Breaking changes
+
+- **`use-services-alternate` requires an alternate address on every node** — the service now uses aerospike-client-go
+  v8.11.0, which refuses to connect to a node that has no alternate address when a cluster sets
+  `use-services-alternate: true`. Earlier versions could still connect in some cases, for example to a single-node
+  cluster, or when every node was listed in `seed-nodes`. The option is `false` by default; clusters that do not set it
+  are not affected.
+
+  Backups and restores of an affected cluster fail, and the service log shows `ALTERNATE_ADDRESS_MISSING`, or
+  `Node not found for partition` when only some of the nodes have no alternate address. A restore that fails this way
+  may already have written some records.
+
+  **Before** upgrading, check each node. An empty result means that it has no alternate address:
+
+  ```shell
+  asinfo -v service-clear-alt   # service-tls-alt when the service connects over TLS
+  ```
+
+  If any node has none, do one of the following:
+    - Set `alternate-access-address` on every node (`tls-alternate-access-address` for TLS).
+    - Remove `use-services-alternate` from the cluster, if the service can reach the regular addresses of the nodes.
+
 ## v3.6 -> v3.7
 
 This release redacts secret fields in configuration API responses, changes how secrets are updated via the REST API,

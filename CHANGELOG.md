@@ -12,6 +12,12 @@ Detailed upgrade instructions (breaking changes and how to adapt existing config
 
 ## [3.8.0] - TBD
 
+### Changed
+
+- **Breaking:** `use-services-alternate: true` requires an alternate address on every node of the cluster. The service
+  now uses aerospike-client-go v8.11.0, which refuses a node without one, so backups and restores that worked before can
+  fail with `ALTERNATE_ADDRESS_MISSING`. See the [migration guide](docs/migration.md#v37---v38).
+
 ## [3.7.1] - 2026-10-05
 
 Built on [backup-go v0.13.0](https://github.com/aerospike/backup-go/releases/tag/v0.13.0) and Go 1.26.
