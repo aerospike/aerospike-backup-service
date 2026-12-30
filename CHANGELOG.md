@@ -62,6 +62,8 @@ Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag
 
 ### Fixed
 
+- With `with-cluster-configuration`, a full backup stores the configuration of Aerospike 8.1.2, 8.2.0 and 8.2.1 nodes.
+  It was missing from the backup, with `unsupported version` in the log.
 - Scheduled and on-demand backups ignored settings explicitly set to `0` or `false`, such as `socket-timeout: 0` or
   `file-limit: 0`, and used the defaults instead.
 - A restore without `total-timeout` used a 1-second limit instead of the documented default of no limit. On slow
