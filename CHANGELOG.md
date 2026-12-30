@@ -10,13 +10,73 @@ Entries below `v3.0.0` predate this file; see the
 Detailed upgrade instructions (breaking changes and how to adapt existing configuration) live in
 [docs/migration.md](docs/migration.md); this file is the changelog, that one is the upgrade guide.
 
-## [3.8.0] - TBD
+## [3.8.0] - 2026-12-30
+
+Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag/v0.14.0) and Go 1.26.
+
+### Added
+
+- **Preview:** server-side backup and restore. With `service.backup.backup-mode: server`, the Aerospike server writes
+  backups to S3 storage and restores them itself, one job per namespace. The default, `scan`, works as before. The
+  feature requires Aerospike Database 8.2.1 Enterprise Edition or later, is meant for evaluation rather than production
+  use, and may change.
+  - The mode applies to the whole service, and changing it requires a restart. Only S3 storage is supported, and
+    options the server has no equivalent for, such as encryption and compression, are rejected.
+  - `consistency` on the backup policy selects a `strict` (default), `best-effort` or `fuzzy` backup.
+  - `mode` on the restore policy is required in server mode. `strict` clears the namespace, closes it to clients and
+    loads the backup; `fuzzy` writes into the live namespace.
+  - `filter-exp` on the restore policy restores only the matching records. A `fuzzy` restore also takes
+    `max-inflight`, `ignore-record-error` and `apply-metadata-last`.
+  - `GET /v1/backups/currentBackup/{name}` reports the server's jobs in `server-jobs`, `last-full-jobs` and
+    `last-incremental-jobs`.
+  - Server jobs that are under way continue when the service stops; see
+    [what stopping ABS does to a backup and to a restore](docs/architecture.md#request-lifecycle).
+- Backup and restore of the vector data type (Aerospike 8.2.1 and later). Backups of a cluster that supports vectors,
+  whether or not it stores any, cannot be restored by earlier versions of the service.
+- `TLSv1.3` in the `tls.protocols` of a cluster, alone or together with `TLSv1.2`. Leaving the field empty still
+  negotiates TLS 1.3 and falls back to TLS 1.2.
 
 ### Changed
 
 - **Breaking:** `use-services-alternate: true` requires an alternate address on every node of the cluster. The service
   now uses aerospike-client-go v8.11.0, which refuses a node without one, so backups and restores that worked before can
   fail with `ALTERNATE_ADDRESS_MISSING`. See the [migration guide](docs/migration.md#v37---v38).
+- **Breaking:** a `crl-file` that contains a delta CRL is refused, and the service does not start with one. Previously
+  the delta could take the place of its base CRL, so a certificate revoked in the base was accepted. Only full CRLs are
+  supported. See the [migration guide](docs/migration.md#v37---v38).
+- **Breaking:** these values are now rejected when the configuration is loaded or a restore is requested, so a
+  configuration file that contains one no longer loads:
+  - a `conn-timeout` of a cluster or a `timeout` of a secret agent that is not positive. Scheduled backups used the
+    default in place of `0`;
+  - a `partition-list` with spaces, signs or leading zeros, which failed every backup of the routine;
+  - set names over 63 bytes, bin names over 15 bytes, and separators such as `;` and `|` in set, bin and routine names
+    or in S3 settings.
+
+  See the [migration guide](docs/migration.md#v37---v38).
+- **Breaking:** an IPv6 `address` of the HTTP or HTTPS listener is given without brackets, such as `::1`. The service
+  does not start with a bracketed one, such as `[::1]`, which was the only form that worked before. See the
+  [migration guide](docs/migration.md#v37---v38).
+- Backups and restores stop retrying on errors that are certain to repeat, such as a missing role or a record that is
+  too big, instead of using up every attempt.
+- In the Docker image, the service binary is owned by root, so the service user cannot overwrite it.
+
+### Fixed
+
+- Scheduled and on-demand backups ignored settings explicitly set to `0` or `false`, such as `socket-timeout: 0` or
+  `file-limit: 0`, and used the defaults instead.
+- A restore without `total-timeout` used a 1-second limit instead of the documented default of no limit. On slow
+  connections, records that had been restored could be counted as `fresher-records` instead of `inserted-records`.
+- The `max-retries` of a restore counted the first attempt, so a restore made one retry fewer than configured.
+- A restore with batch writes fails when the server rejects a record, instead of silently skipping the record.
+- A routine that `PUT /v1/config` or `POST /v1/config/apply` dropped or renamed is unscheduled.
+- A failed read of a routine's backup history no longer holds back its incremental backups until the next full backup.
+- `POST /v1/restore/timestamp` rejects a `routine` such as `x/../daily`, which could address another folder of the
+  storage.
+- Backups of a routine whose name starts with a dot could not be listed or restored when the storage had no path.
+- An unreachable cluster no longer delays service startup or configuration requests while its namespaces are checked.
+- A restore could miss that a backup was running on the same cluster when the two configurations were equal and set
+  `conn-timeout`, `use-services-alternate` or `max-parallel-scans`.
+- A wrong password for a legacy encrypted private key is always reported as a wrong password.
 
 ## [3.7.1] - 2026-10-05
 
@@ -228,7 +288,8 @@ Patch release; see the GitHub release notes.
 - **Breaking:** restore requests now require a `backup-data-path` field; the `Storage.path` field is the storage
   root only and can no longer be reused as the backup data location.
 
-[3.7.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.0...HEAD
+[3.8.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.1...HEAD
+[3.7.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.2...v3.7.0
 [3.6.2]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.1...v3.6.2
 [3.6.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.0...v3.6.1
