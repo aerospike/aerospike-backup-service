@@ -101,6 +101,9 @@ func (s *ServerBackupSuite) TestScanBackupStoresClusterConfiguration() {
 	configuration := s.retrieveClusterConfiguration(e)
 	s.Contains(configuration, "namespace "+serverNamespace+" {")
 	s.Contains(configuration, "namespace "+otherNamespace+" {")
+	// Neither namespace has strong consistency, so the node reports mrt-duration 0 for both, and
+	// would not start with a file that contains it.
+	s.NotContains(configuration, "mrt-duration")
 }
 
 // TestServerRestoreByTimestampWorkflow mirrors TestRestoreByTimestampWorkflow with server-side
