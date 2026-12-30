@@ -8,7 +8,6 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	as "github.com/aerospike/aerospike-client-go/v8"
 	"github.com/aerospike/aerospike-management-lib/asconfig"
-	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
@@ -117,57 +116,41 @@ func TestGetActiveHosts(t *testing.T) {
 	}
 }
 
-// TestDropUnsetMRTDuration runs on what GenerateConf returns, so that it also covers the types the
-// library gives the namespaces and their values.
+// TestDropUnsetMRTDuration uses the types GenerateConf returns: a list of namespaces, with int64
+// numbers. It does not call GenerateConf, which needs the schemas that the ci build tag leaves out;
+// TestScanBackupStoresClusterConfiguration in test/integration covers the two together.
 func TestDropUnsetMRTDuration(t *testing.T) {
 	tests := []struct {
-		name      string
-		namespace asconfig.Conf
-		want      any
+		name string
+		conf asconfig.Conf
+		want asconfig.Conf
 	}{
 		{
-			name:      "without strong consistency, reported as 0",
-			namespace: asconfig.Conf{"replication-factor": int64(1), "mrt-duration": int64(0)},
+			name: "drops 0 and keeps other values",
+			conf: asconfig.Conf{"namespaces": []asconfig.Conf{
+				{"name": "ap", "mrt-duration": int64(0), "migrate-sleep": int64(0)},
+				{"name": "sc", "mrt-duration": int64(20), "strong-consistency": true},
+				{"name": "sc-default", "strong-consistency": true},
+			}},
+			want: asconfig.Conf{"namespaces": []asconfig.Conf{
+				{"name": "ap", "migrate-sleep": int64(0)},
+				{"name": "sc", "mrt-duration": int64(20), "strong-consistency": true},
+				{"name": "sc-default", "strong-consistency": true},
+			}},
 		},
 		{
-			name:      "strong consistency",
-			namespace: asconfig.Conf{"replication-factor": int64(1), "strong-consistency": true, "mrt-duration": int64(20)},
-			want:      int64(20),
-		},
-		{
-			name:      "strong consistency, default",
-			namespace: asconfig.Conf{"replication-factor": int64(1), "strong-consistency": true, "mrt-duration": int64(10)},
-		},
-		{
-			name:      "server without the setting",
-			namespace: asconfig.Conf{"replication-factor": int64(1)},
+			name: "no namespaces",
+			conf: asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}},
+			want: asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}},
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			generated, err := asconfig.GenerateConf(logr.Discard(), fakeConfGetter{namespace: tc.namespace}, true)
-			require.NoError(t, err)
-
-			dropUnsetMRTDuration(generated.Conf)
-
-			namespaces, ok := generated.Conf["namespaces"].([]asconfig.Conf)
-			require.True(t, ok)
-			require.Len(t, namespaces, 1)
-			require.Equal(t, tc.want, namespaces[0]["mrt-duration"])
-			require.Equal(t, int64(1), namespaces[0]["replication-factor"])
-
-			conf, err := asconfig.NewMapAsConfig(logr.Discard(), generated.Conf)
-			require.NoError(t, err)
-			require.NotRegexp(t, `mrt-duration\s+0`, conf.ToConfFile())
+			dropUnsetMRTDuration(tc.conf)
+			require.Equal(t, tc.want, tc.conf)
 		})
 	}
-
-	t.Run("no namespaces", func(t *testing.T) {
-		conf := asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}}
-		dropUnsetMRTDuration(conf)
-		require.Equal(t, asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}}, conf)
-	})
 }
 
 func expectClientLifecycle(
@@ -195,17 +178,3 @@ type fakeNode struct {
 
 func (n fakeNode) IsActive() bool    { return n.active }
 func (n fakeNode) GetHost() *as.Host { return n.host }
-
-// fakeConfGetter reports the configuration of an 8.2.1 node with one namespace. Numbers must be
-// int64, as the library parses them from the node's reply.
-type fakeConfGetter struct {
-	namespace asconfig.Conf
-}
-
-func (g fakeConfGetter) AllConfigs() (asconfig.Conf, error) {
-	return asconfig.Conf{"namespaces": asconfig.Conf{"test": g.namespace}}, nil
-}
-
-func (g fakeConfGetter) GetAsInfo(...string) (asconfig.Conf, error) {
-	return asconfig.Conf{"metadata": asconfig.Conf{"asd_build": "8.2.1.0"}}, nil
-}
