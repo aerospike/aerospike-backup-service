@@ -50,8 +50,8 @@ flowchart TB
   Quartz and run immediately as background goroutines.
 - **backup-go engine** ([`aerospike/backup-go`](https://github.com/aerospike/backup-go)) — the library that actually
   scans/writes Aerospike records and restores them; ABS's `backupexecutor` and `restoreexecutor` packages
-  ([`pkg/service/backupexecutor`](../pkg/service/backupexecutor),
-  [`pkg/service/restoreexecutor`](../pkg/service/restoreexecutor)) adapt it to ABS's job model.
+  ([`pkg/service/scanbackup/backupexecutor`](../pkg/service/scanbackup/backupexecutor),
+  [`pkg/service/scanbackup/restoreexecutor`](../pkg/service/scanbackup/restoreexecutor)) adapt it to ABS's job model.
 - **Storage backends** ([`pkg/service/storage`](../pkg/service/storage)) — a common `Operations` interface
   implemented for S3-compatible object storage, Azure Blob Storage, Google Cloud Storage, and local disk, so the rest
   of the service is storage-agnostic.
@@ -77,10 +77,28 @@ longer than an HTTP client should be expected to hold a connection open.
 4. The client polls status separately: <!-- tag getCurrentBackup -->`GET /v1/backups/currentBackup/{name}`<!-- /tag --> for backups, or
    <!-- tag restoreStatus -->`GET /v1/restore/status/{jobId}`<!-- /tag --> for restores (see [API examples](api-examples.md)). Progress is also exported as
    Prometheus metrics.
-5. Triggered jobs run with a context tied to the process lifetime (derived from the top-level context created in
-   [`cmd/backup/main.go`](../cmd/backup/main.go)), not the originating HTTP request's context. A job that has started
-   must not be canceled just because the client that triggered it disconnected; it can only be stopped explicitly via
-   <!-- tag cancelCurrentBackup -->`POST /v1/backups/cancel/{name}`<!-- /tag -->.
+5. Triggered backups run with a context tied to the process lifetime (derived from the top-level context created in
+   [`cmd/backup/main.go`](../cmd/backup/main.go)), not the originating HTTP request's context. A backup that has
+   started must not be canceled just because the client that triggered it disconnected; it can only be stopped
+   explicitly via <!-- tag cancelCurrentBackup -->`POST /v1/backups/cancel/{name}`<!-- /tag -->.
+   What stopping ABS does to a running backup depends on the backup mode:
+   - **Scan mode:** the backup runs inside ABS, so it ends with the process.
+   - **Server mode:** the backup runs on the Aerospike server, one job per namespace, and the jobs complete
+     without ABS. ABS reports the run as canceled when it stops. After a restart it no longer knows the jobs:
+     canceling or disabling the routine does not reach them, and the routine's next backup can start while they
+     run. List them with the server's backup-status info command and stop one with
+     `backup-abort:job-id=<id>`. Each namespace's backup is listed once its job completes.
+6. A restore runs on a context of its own, so neither the client disconnecting nor ABS stopping cancels it; only
+   <!-- tag cancelRestore -->`POST /v1/restore/cancel/{jobId}`<!-- /tag --> does.
+   What stopping ABS does to a running restore depends on the backup mode:
+   - **Scan mode:** the restore runs inside ABS, so it ends with the process, partly applied. Start it again.
+   - **Server mode:** the restore runs on the Aerospike server and, once under way, completes without ABS. ABS keeps
+     restore jobs in memory, so after a restart it no longer reports the job; follow it with the server's
+     restore-status info command, which also gives the job id.
+     A strict restore keeps its namespace closed to clients until it completes. If ABS stops before the restore is
+     under way (ABS has not yet sent the restore-clear-storage info command a node needs), while it is releasing a
+     canceled restore, or the job fails later, the namespace stays closed: abort a job that is still running with the
+     restore-abort info command, then open the namespace with `restore-open:namespace=<namespace>`.
 
 Scheduled (cron-triggered) backups follow the same execution path, minus the initial HTTP request — Quartz invokes
 the same orchestration code that ad-hoc triggers use.

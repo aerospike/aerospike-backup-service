@@ -431,10 +431,6 @@ func TestServerHTTPSConfigNilReceiver(t *testing.T) {
 	require.NoError(t, config.Validate())
 	assert.Nil(t, config.ToModel())
 
-	roundTrip := &ServerConfigHTTPS{}
-	roundTrip.fromModel(nil)
-	assert.Equal(t, &ServerConfigHTTPS{}, roundTrip)
-
 	require.NoError(t, config.Compare(nil))
 	require.EqualError(t, config.Compare(&ServerConfigHTTPS{}), "ServerHTTPS added")
 	require.EqualError(t, (&ServerConfigHTTPS{}).Compare(nil), "ServerHTTPS removed")

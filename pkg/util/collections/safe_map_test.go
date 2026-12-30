@@ -8,15 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestSafeMap_NilReceiver(t *testing.T) {
-	var m *SafeMap[string, int]
-
-	val, ok := m.Load("key")
-	assert.False(t, ok)
-	assert.Equal(t, 0, val)
-	assert.Equal(t, 0, m.LoadOrStore("key", 42))
-}
-
 func TestSafeMap_StoreLoadRemove(t *testing.T) {
 	m := NewSafeMap[string, int]()
 

@@ -17,9 +17,8 @@ type LoadFunc[K comparable, T any] func(context.Context, K) (T, error)
 type cacheItem[T any] struct {
 	sync.Mutex
 
-	value       T
-	loaded      bool // true once a value has been cached for this key
-	expireTimer *time.Timer
+	value  T
+	loaded bool // true once a value has been cached for this key
 }
 
 var _ Cache[string, any] = (*LoadingCache[string, any])(nil)
@@ -72,18 +71,14 @@ func (c *LoadingCache[K, T]) Get(ctx context.Context, key K) (T, error) {
 	item.value = value
 	item.loaded = true
 	if c.ttl != nil {
-		c.scheduleExpiry(key, item)
+		c.scheduleExpiry(key)
 	}
 
 	return value, nil
 }
 
-func (c *LoadingCache[K, T]) scheduleExpiry(key K, item *cacheItem[T]) {
-	if item.expireTimer != nil {
-		item.expireTimer.Stop()
-	}
-
-	item.expireTimer = time.AfterFunc(*c.ttl, func() {
+func (c *LoadingCache[K, T]) scheduleExpiry(key K) {
+	time.AfterFunc(*c.ttl, func() {
 		c.data.Delete(key)
 	})
 }

@@ -3,6 +3,71 @@
 Upgrade notes and breaking changes between releases. For a terser, dated list of what shipped in each release, see
 [CHANGELOG.md](../CHANGELOG.md).
 
+## v3.7 -> v3.8
+
+#### Breaking changes
+
+- **`use-services-alternate` requires an alternate address on every node** — the service now uses aerospike-client-go
+  v8.11.0, which refuses to connect to a node that has no alternate address when a cluster sets
+  `use-services-alternate: true`. Earlier versions could still connect in some cases, for example to a single-node
+  cluster, or when every node was listed in `seed-nodes`. The option is `false` by default; clusters that do not set it
+  are not affected.
+
+  Backups and restores of an affected cluster fail, and the service log shows `ALTERNATE_ADDRESS_MISSING`, or
+  `Node not found for partition` when only some of the nodes have no alternate address. A restore that fails this way
+  may already have written some records.
+
+  **Before** upgrading, check each node. An empty result means that it has no alternate address:
+
+  ```shell
+  asinfo -v service-clear-alt   # service-tls-alt when the service connects over TLS
+  ```
+
+  If any node has none, do one of the following:
+    - Set `alternate-access-address` on every node (`tls-alternate-access-address` for TLS).
+    - Remove `use-services-alternate` from the cluster, if the service can reach the regular addresses of the nodes.
+
+- **A delta CRL in `crl-file` is refused** — the service does not start when the `crl-file` of `service.https` contains a
+  delta CRL, and reports `contains a delta CRL; only full CRLs are supported`. If a delta CRL is written to the file
+  while the service runs, the last valid CRL stays in use. Earlier versions could use the delta instead of its base CRL,
+  and then accepted certificates that were revoked in the base.
+
+  **Before** upgrading, check each CRL in the file. A delta CRL has a `Delta CRL Indicator` extension. `openssl crl`
+  reads only the first CRL of a file, so split a bundle first:
+
+  ```shell
+  openssl crl -in crl.pem -noout -text | grep "Delta CRL Indicator"   # add -inform DER for a DER file
+  ```
+
+  Replace a delta CRL with the full CRL of the same issuer.
+
+- **Stricter configuration validation** — the service does not start with a configuration file that contains one of the
+  values below, and the REST API rejects them with `400`. The set, bin and S3 rules also apply to restore requests. The
+  rules are the same in both backup modes.
+
+  | Setting | Rejected | What to do |
+  |---------|----------|------------|
+  | `conn-timeout` of a cluster | `0` or less | Remove it to use the default, or set a positive value. |
+  | `timeout` of a secret agent | `0` | Remove it to use the default, or set a positive value. |
+  | `partition-list` | Spaces, signs, or leading zeros in a range, such as `0, 100`, `+5`, `05-10` or `5-010` | Write `0,100`, `5` or `5-10`. Backups with such a list already failed. |
+  | `set-list` | Names over 63 bytes, invalid UTF-8, `,`, `;`, <code>&#124;</code> or a control character | Remove the name. To back up a set whose name has one of these characters, leave out `set-list`. |
+  | `bin-list` | Names over 15 bytes, invalid UTF-8, `,`, `;`, <code>&#124;</code> or a control character | Remove the name. To back up a bin whose name has one of these characters, leave out `bin-list`. |
+  | Routine name | `;`, <code>&#124;</code> or a line break | Rename the routine. Its existing backups stay in the folder of the old name. |
+  | `path`, `bucket`, `s3-region`, `s3-profile` and `s3-endpoint-override` of S3 storage | `;`, <code>&#124;</code>, a line break or a NUL byte | Use a value without these characters. |
+
+  Earlier versions used the default in place of `conn-timeout: 0` for scheduled and on-demand backups. Those backups now
+  also apply other settings that are explicitly `0` or `false`, so check that such values are intended.
+
+- **IPv6 listener addresses are given without brackets** — the service does not start when the `address` of
+  `service.http` or `service.https` has brackets. Earlier versions accepted only the bracketed form.
+
+  When you upgrade, remove the brackets: `[::]` becomes `::`, and `[::1]` becomes `::1`. IPv4 addresses and the
+  default are not affected.
+
+- **Backups of Aerospike 8.2.1 or later cannot be restored by earlier versions** — this applies to every backup that
+  v3.8 takes from such a cluster, even if it stores no vectors. If you roll back to v3.7, keep a v3.8 instance to
+  restore those backups.
+
 ## v3.6 -> v3.7
 
 This release redacts secret fields in configuration API responses, changes how secrets are updated via the REST API,

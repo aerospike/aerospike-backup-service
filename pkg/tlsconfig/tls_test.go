@@ -101,16 +101,19 @@ func setupCertificates(t *testing.T) {
 func TestNewTLSConfig(t *testing.T) {
 	setupCertificates(t)
 
-	t.Run("Nil TLS Input", func(t *testing.T) {
-		cfg, err := NewTLSConfig(nil)
-		require.NoError(t, err)
-		assert.Nil(t, cfg)
-	})
-
 	t.Run("Empty TLS Input", func(t *testing.T) {
 		cfg, err := NewTLSConfig(&model.TLS{})
 		require.NoError(t, err)
 		assert.Equal(t, uint16(tls.VersionTLS12), cfg.MinVersion, "Default MinVersion should be TLS 1.2")
+	})
+
+	t.Run("With Protocols", func(t *testing.T) {
+		for protocols, version := range protocolMap {
+			cfg, err := NewTLSConfig(&model.TLS{Protocols: protocols})
+			require.NoError(t, err)
+			assert.Equal(t, version, cfg.MinVersion, protocols)
+			assert.Equal(t, version, cfg.MaxVersion, protocols)
+		}
 	})
 
 	t.Run("With Server Name", func(t *testing.T) {
@@ -238,6 +241,8 @@ func TestParseProtocols(t *testing.T) {
 	}{
 		{"EmptyInput", "", tls.VersionTLS12, 0, false},
 		{"WithSpaces", "  TLSv1.2  ", tls.VersionTLS12, tls.VersionTLS12, false},
+		{"TLS13", "TLSv1.3", tls.VersionTLS13, tls.VersionTLS13, false},
+		{"TLS12And13", "TLSv1.3 TLSv1.2", tls.VersionTLS12, tls.VersionTLS13, false},
 		{"InvalidVersion", "TLSv1.9", 0, 0, true},
 		{"MixedValidity", "TLSv1.2 BOGUS", 0, 0, true},
 	}

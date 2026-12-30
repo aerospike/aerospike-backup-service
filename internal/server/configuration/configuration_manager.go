@@ -75,12 +75,7 @@ func Load(
 }
 
 func readConfig(reader io.Reader) (*model.Config, error) {
-	configBytes, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read configuration content: %w", err)
-	}
-
-	config, err := dto.NewFromReader[dto.Config](bytes.NewReader(configBytes), decoder.YAML)
+	config, err := dto.NewFromReader[dto.Config](reader, decoder.YAML)
 	if err != nil {
 		return nil, fmt.Errorf("failed to unmarshal configuration: %w", err)
 	}
@@ -135,13 +130,9 @@ func readStorage(ctx context.Context, configURI string) (model.Storage, error) {
 		return nil, fmt.Errorf("failed to load file content: %w", err)
 	}
 
-	configStorage := &dto.Storage{}
-	if err = decoder.Deserialize(configStorage, bytes.NewReader(content), decoder.YAML); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal storage configuration: %w", err)
-	}
-
-	if err = configStorage.Validate(); err != nil {
-		return nil, fmt.Errorf("validate storage configuration error: %w", err)
+	configStorage, err := dto.NewValidatedFromReader[dto.Storage](bytes.NewReader(content), decoder.YAML)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read storage configuration: %w", err)
 	}
 	if err = dto.ValidateNoRedacted(configStorage); err != nil {
 		return nil, fmt.Errorf("validate storage configuration error: %w", err)
@@ -164,22 +155,13 @@ func loadFileContent(ctx context.Context, configFile string) ([]byte, error) {
 }
 
 func readFromHTTP(ctx context.Context, url string) ([]byte, error) {
-	// #nosec G107
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	body, err := fetchHTTP(ctx, remoteConfigHTTPClient, url)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create HTTP request for %s: %w", url, err)
+		return nil, err
 	}
-	resp, err := remoteConfigHTTPClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("failed HTTP GET request to %s: %w", url, err)
-	}
-	defer resp.Body.Close()
+	defer body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("unexpected HTTP status code: %d", resp.StatusCode)
-	}
-
-	content, err := io.ReadAll(resp.Body)
+	content, err := io.ReadAll(body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read HTTP response body: %w", err)
 	}

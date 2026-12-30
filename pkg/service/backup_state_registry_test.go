@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/backup-go/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -20,12 +20,7 @@ func TestRegisterAndCurrentStat(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	registry := newTestBackupStateRegistry(nil, nil)
-	backupStats := models.NewBackupStats()
-	backupStats.TotalRecords.Store(100)
-
-	handler := NewMockCancelableBackupHandler(ctrl)
-	handler.EXPECT().GetStats().Return(backupStats).AnyTimes()
-	handler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	handler := newScanBackupHandler(ctrl, 100)
 
 	// Register a full backup handler
 	registry.BackupStarted(routineName, model.BackupTypeFull, handler)
@@ -50,12 +45,7 @@ func TestHistoryScan(t *testing.T) {
 	registry := newTestBackupStateRegistry(historyMgr, nil)
 	registry.synchroniseBackupHistory(t.Context(), []*model.BackupRoutine{{Name: routineName}})
 
-	backupStats := models.NewBackupStats()
-	backupStats.TotalRecords.Store(100)
-
-	handler := NewMockCancelableBackupHandler(ctrl)
-	handler.EXPECT().GetStats().Return(backupStats).AnyTimes()
-	handler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	handler := newScanBackupHandler(ctrl, 100)
 
 	registry.BackupStarted(routineName, model.BackupTypeFull, handler)
 
@@ -159,8 +149,8 @@ func TestFinishFull(t *testing.T) {
 	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(backupTime, nil).Times(1)
 
 	registry := newTestBackupStateRegistry(historyMgr, nil)
-	handler := NewMockCancelableBackupHandler(ctrl)
-	handler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	handler := NewMockRoutineBackupHandler(ctrl)
+	handler.EXPECT().Status().Return(nil).AnyTimes() // finished: nothing runs
 
 	routine := &model.BackupRoutine{
 		Name:         routineName,
@@ -189,8 +179,8 @@ func TestFinishIncremental(t *testing.T) {
 	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(backupTime, nil).Times(1)
 
 	registry := newTestBackupStateRegistry(historyMgr, nil)
-	handler := NewMockCancelableBackupHandler(ctrl)
-	handler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	handler := NewMockRoutineBackupHandler(ctrl)
+	handler.EXPECT().Status().Return(nil).AnyTimes() // finished: nothing runs
 
 	routine := &model.BackupRoutine{
 		Name:         routineName,
@@ -209,27 +199,70 @@ func TestFinishIncremental(t *testing.T) {
 	assert.Equal(t, now, *stat.LastRunTime.IncrementalBackupTime())
 }
 
-func TestCanceledHistoryScanKeepsPreviousLastRun(t *testing.T) {
+func TestFailedHistoryScanKeepsPreviousLastRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		scanErr error
+	}{
+		{name: "read error", scanErr: errors.New("storage is down")},
+		{name: "canceled", scanErr: context.Canceled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+
+			previous := model.NewFullBackupTime(time.Now())
+			historyMgr := NewMockHistoryManager(ctrl)
+			historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(nil, tt.scanErr).Times(1)
+
+			registry := newTestBackupStateRegistry(historyMgr, nil)
+			routine := &model.BackupRoutine{
+				Name:         routineName,
+				IntervalCron: "@daily",
+				Timezone:     model.NewServiceLocation("", nil),
+			}
+			registry.getTracker(routineName).setLastRun(t.Context(), previous)
+			registry.getTracker(routineName).markScanDone()
+
+			err := registry.scanSingleRoutineHistory(t.Context(), routine)
+			require.ErrorIs(t, err, tt.scanErr)
+
+			stat := registry.GetRoutineState(routine)
+			assert.Equal(t, previous, stat.LastRunTime)
+		})
+	}
+}
+
+func TestSupersededHistoryScanKeepsNewerLastRun(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
-	previous := model.NewFullBackupTime(time.Now())
-	historyMgr := NewMockHistoryManager(ctrl)
-	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).Return(nil, context.Canceled).Times(1)
+	now := time.Now()
+	stale := model.NewFullBackupTime(now.Add(-time.Hour))
+	newer := model.NewFullBackupTime(now)
 
+	historyMgr := NewMockHistoryManager(ctrl)
 	registry := newTestBackupStateRegistry(historyMgr, nil)
+	tracker := registry.getTracker(routineName)
 	routine := &model.BackupRoutine{
 		Name:         routineName,
 		IntervalCron: "@daily",
 		Timezone:     model.NewServiceLocation("", nil),
 	}
-	registry.getTracker(routineName).setLastRun(previous)
-	registry.getTracker(routineName).markScanDone()
+
+	// A newer scan starts and stores its result after this scan's storage read has finished.
+	historyMgr.EXPECT().FindLastRun(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(context.Context, *model.BackupRoutine) (*model.BackupTime, error) {
+			newerCtx, done := tracker.startScan(t.Context())
+			defer done()
+			require.True(t, tracker.setLastRun(newerCtx, newer))
+
+			return stale, nil
+		})
 
 	err := registry.scanSingleRoutineHistory(t.Context(), routine)
 	require.ErrorIs(t, err, context.Canceled)
-
-	stat := registry.GetRoutineState(routine)
-	assert.Equal(t, previous, stat.LastRunTime)
+	assert.Equal(t, newer, registry.GetRoutineState(routine).LastRunTime)
 }
 
 func TestGetAllCurrentStats(t *testing.T) {
@@ -253,12 +286,7 @@ func TestGetAllCurrentStats(t *testing.T) {
 	}).AnyTimes()
 
 	registry := newTestBackupStateRegistry(nil, mockReader)
-	backupStats := models.NewBackupStats()
-	backupStats.TotalRecords.Store(100)
-
-	handler := NewMockCancelableBackupHandler(ctrl)
-	handler.EXPECT().GetStats().Return(backupStats).AnyTimes()
-	handler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	handler := newScanBackupHandler(ctrl, 100)
 
 	// Register handlers for multiple routines
 	registry.BackupStarted(routine1, model.BackupTypeFull, handler)
@@ -344,10 +372,10 @@ func TestCancel(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	registry := newTestBackupStateRegistry(nil, nil)
-	handlerFull := NewMockCancelableBackupHandler(ctrl)
+	handlerFull := NewMockRoutineBackupHandler(ctrl)
 	handlerFull.EXPECT().Cancel()
 
-	handlerIncr := NewMockCancelableBackupHandler(ctrl)
+	handlerIncr := NewMockRoutineBackupHandler(ctrl)
 	handlerIncr.EXPECT().Cancel()
 
 	registry.BackupStarted(routineName, model.BackupTypeFull, handlerFull)

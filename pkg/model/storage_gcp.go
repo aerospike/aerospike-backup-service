@@ -2,6 +2,8 @@ package model
 
 import (
 	"fmt"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 type GcpStorage struct {
@@ -34,17 +36,9 @@ func (s *GcpStorage) String() string {
 }
 
 func (s *GcpStorage) GetStorageClass() StorageClass {
-	if s.StorageClass == nil {
-		return StorageClass{}
-	}
-
-	return *s.StorageClass
+	return ptr.ValueOrZero(s.StorageClass)
 }
 
 func (s *GcpStorage) GetPartSizeOrDefault() int {
-	if s.MinPartSize != nil {
-		return *s.MinPartSize
-	}
-
-	return DefaultPartSize
+	return ptr.ValueOr(s.MinPartSize, DefaultPartSize)
 }

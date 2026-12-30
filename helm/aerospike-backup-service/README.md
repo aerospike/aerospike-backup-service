@@ -21,6 +21,7 @@ include the reference for every configuration field.
 
 | Chart  | Aerospike Backup Service (`appVersion`, default `image.tag`) |
 |--------|--------------------------------------------------------------|
+| 3.1.0  | 3.8.0                                                        |
 | 3.0.1  | 3.7.1                                                        |
 | 2.1.0  | 3.7.0                                                        |
 | 2.0.12 | 3.6.2                                                        |
@@ -135,7 +136,7 @@ through the Service.
 | Parameter                 | Description                                                                                                                                                                                                                                                      | Default                                                     |
 |---------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------|
 | `replicaCount`            | Number of ABS pods: `1`, or `0` to stop the service. Values above `1` fail the install; see [One pod per release](#one-pod-per-release). | `1` |
-| `image`                   | ABS image `repository`, `tag` and `pullPolicy`. `tag` falls back to the chart `appVersion` when empty.                                                                                                                                                           | `aerospike/aerospike-backup-service:3.7.1`, `Always`        |
+| `image`                   | ABS image `repository`, `tag` and `pullPolicy`. `tag` falls back to the chart `appVersion` when empty.                                                                                                                                                           | `aerospike/aerospike-backup-service:3.8.0`, `Always`        |
 | `imagePullSecrets`        | Secrets for pulling from a private registry.                                                                                                                                                                                                                     | `[]`                                                        |
 | `nameOverride`            | Replaces the chart name in resource names and the `app.kubernetes.io/name` label.                                                                                                                                                                                | `""`                                                        |
 | `fullnameOverride`        | Replaces the full resource name.                                                                                                                                                                                                                                 | `""`                                                        |
@@ -444,7 +445,9 @@ helm upgrade --namespace aerospike abs -f abs-values.yaml aerospike/aerospike-ba
 A change to `backupServiceConfig` changes a checksum annotation on the pod, so the pod is replaced and starts with
 the new configuration. Keep in mind:
 
-- Backups and restores running on the old pod are interrupted. On shutdown ABS drains the HTTP server for up to
+- Backups and restores running on the old pod are interrupted, except in server backup mode: a backup's jobs and
+  a restore that is under way complete on the Aerospike server (see
+  [what stopping ABS does to a backup and to a restore](https://github.com/aerospike/aerospike-backup-service/blob/main/docs/architecture.md#request-lifecycle)). On shutdown ABS drains the HTTP server for up to
   30 seconds; `terminationGracePeriodSeconds` (default 45) gives it time to finish before the kubelet kills the
   container. Schedule upgrades outside backup windows.
 - Only `backupServiceConfig` is tracked. After rotating a Secret or ConfigMap used through `env`, `envFrom` or a

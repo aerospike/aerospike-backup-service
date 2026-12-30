@@ -26,9 +26,13 @@ func NewBackupDetails(md BackupMetadata, key string, storage Storage) BackupDeta
 	}
 }
 
-// IsEmpty reports whether this backup has no data (zero file count).
-func (bd BackupDetails) IsEmpty() bool {
-	return bd.FileCount == 0
+// BackupType returns incremental for a backup with a lower time bound, full otherwise.
+func (m BackupMetadata) BackupType() BackupType {
+	if m.From.IsZero() {
+		return BackupTypeFull
+	}
+
+	return BackupTypeIncremental
 }
 
 // BackupMetadata is an internal container for storing backup metadata.
@@ -36,14 +40,15 @@ func (bd BackupDetails) IsEmpty() bool {
 type BackupMetadata struct {
 	// The backup time in the ISO 8601 format.
 	Created time.Time `yaml:"created" json:"created"`
-	// The time the backup operation completed.
+	// The time the backup operation completed. For server-side backups, the time the data is
+	// consistent to.
 	Finished time.Time `yaml:"finished" json:"finished"`
 	// The lower time bound of backup entities in the ISO 8601 format (for incremental backups).
 	// It's 0 for full backups.
 	From time.Time `yaml:"from" json:"from"`
 	// The namespace of a backup.
 	Namespace string `yaml:"namespace" json:"namespace"`
-	// The total number of records backed up.
+	// The total number of records backed up. An estimate for server-side backups.
 	RecordCount uint64 `yaml:"record-count" json:"record-count"`
 	// The size of the backup in bytes.
 	ByteCount uint64 `yaml:"byte-count" json:"byte-count"`
@@ -57,6 +62,8 @@ type BackupMetadata struct {
 	Compression CompressionMode
 	// Encryption specifies the encryption mode used for the backup (NONE, AES128, AES256).
 	Encryption EncryptionMode
+	// Consistency is what a server-side backup achieved. Empty for a scan backup.
+	Consistency BackupConsistency `yaml:"consistency,omitempty" json:"consistency,omitempty"`
 }
 
 // NewMetadataFromBytes creates a new Metadata object from a byte slice.
@@ -107,14 +114,6 @@ func NewBackupMetadata(
 	from, startTime time.Time,
 	backupPolicy *BackupPolicy,
 ) BackupMetadata {
-	compression := CompressionModeNone
-	if backupPolicy != nil && backupPolicy.CompressionPolicy != nil {
-		compression = backupPolicy.CompressionPolicy.Mode
-	}
-	encryption := EncryptionModeNone
-	if backupPolicy != nil && backupPolicy.EncryptionPolicy != nil {
-		encryption = backupPolicy.EncryptionPolicy.Mode
-	}
 	return BackupMetadata{
 		From:                from,
 		Created:             startTime,
@@ -125,7 +124,7 @@ func NewBackupMetadata(
 		ByteCount:           stats.GetBytesWritten(),
 		SecondaryIndexCount: uint64(stats.GetSIndexes()),
 		UDFCount:            uint64(stats.GetUDFs()),
-		Compression:         compression,
-		Encryption:          encryption,
+		Compression:         backupPolicy.CompressionPolicy.GetModeOrDefault(),
+		Encryption:          backupPolicy.EncryptionPolicy.GetModeOrDefault(),
 	}
 }

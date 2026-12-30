@@ -1,8 +1,6 @@
 package model
 
 import (
-	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -15,6 +13,8 @@ type Config struct {
 	ServiceConfig ServiceConfig
 }
 
+// BackupConfig and the models it holds are never changed once built: a configuration change
+// builds a new one, so a running backup keeps the routine it started with.
 type BackupConfig struct {
 	AerospikeClusters   map[string]*AerospikeCluster
 	Storage             map[string]Storage // Storage is an interface
@@ -75,6 +75,12 @@ func (bc *BackupConfig) Cluster(name string) (*AerospikeCluster, error) {
 	return cluster, nil
 }
 
+// IsServerBackupMode reports whether the Aerospike server writes the backups, instead of the
+// service scanning the cluster.
+func (c *Config) IsServerBackupMode() bool {
+	return c.ServiceConfig.GetBackupCommonOrDefault().GetBackupModeOrDefault() == BackupModeServer
+}
+
 func (c *Config) BackupConfigCopy() *BackupConfig {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
@@ -83,31 +89,6 @@ func (c *Config) BackupConfigCopy() *BackupConfig {
 }
 
 func (c *Config) AddStorage(name string, s Storage) error {
-	if s == nil {
-		return errors.New("storage cannot be nil")
-	}
-
-	switch storage := s.(type) {
-	case *LocalStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *S3Storage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *GcpStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	case *AzureStorage:
-		if storage == nil {
-			return errors.New("storage cannot be nil")
-		}
-	default:
-		return fmt.Errorf("unsupported storage type %T", s)
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -120,10 +101,6 @@ func (c *Config) AddStorage(name string, s Storage) error {
 }
 
 func (c *Config) AddPolicy(name string, p *BackupPolicy) error {
-	if p == nil {
-		return errors.New("backup policy cannot be nil")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -172,14 +149,6 @@ func (c *Config) Policy(name string) (*BackupPolicy, error) {
 }
 
 func (c *Config) AddRoutine(r *BackupRoutine) error {
-	if r == nil {
-		return errors.New("backup routine cannot be nil")
-	}
-
-	if r.Name == "" {
-		return errors.New("backup routine name is empty")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -193,10 +162,6 @@ func (c *Config) AddRoutine(r *BackupRoutine) error {
 }
 
 func (c *Config) AddCluster(name string, cluster *AerospikeCluster) error {
-	if cluster == nil {
-		return errors.New("cluster cannot be nil")
-	}
-
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

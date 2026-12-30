@@ -21,11 +21,7 @@ var authModes = []AuthMode{AuthModeInternal, AuthModeExternal, AuthModePKI}
 
 // Validate checks that the authentication mode is supported.
 func (m AuthMode) Validate() error {
-	if _, ok := canonicalEnum(m, authModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("auth-mode", m, authModes)
+	return validateEnum("auth-mode", m, authModes)
 }
 
 // ToModel converts the DTO authentication mode to the model type.

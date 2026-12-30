@@ -235,7 +235,7 @@ func TestRestoreTimestampRequest_ToModel_PolicySecretRef(t *testing.T) {
 	require.NoError(t, config.AddRoutine(&model.BackupRoutine{
 		Name: "without-agent", SourceCluster: cluster, Storage: storage,
 	}))
-	request := func(routine string) *RestoreTimestampRequest {
+	request := func(routine RoutineName) *RestoreTimestampRequest {
 		return &RestoreTimestampRequest{
 			Time:    1_700_000_000_000,
 			Routine: routine,

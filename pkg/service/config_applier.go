@@ -4,11 +4,14 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
 	"github.com/reugn/go-quartz/quartz"
 )
+
+const namespaceCheckTimeout = time.Minute
 
 // ConfigApplier reschedules jobs, checks namespaces and refreshes backup history for the
 // routines that a configuration change invalidated.
@@ -73,10 +76,19 @@ func (a *configApplier) ApplyNewConfig(ctx context.Context) {
 
 	// Advisory: a routine whose cluster lacks a namespace is scheduled all the same and only
 	// warned about, so only the routines that changed are checked, not the whole configuration.
-	a.nsValidator.Validate(ctx, routinesToApply)
+	// The check runs asynchronously.
+	go a.validateNamespaces(ctx, routinesToApply)
 
 	// Scan existing backups only for routines that were invalidated and still exist.
 	a.registry.RequestHistorySync(routineNames(routinesToApply))
+}
+
+// validateNamespaces ignores the caller's cancellation; its own timeout bounds it.
+func (a *configApplier) validateNamespaces(ctx context.Context, routines []*model.BackupRoutine) {
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), namespaceCheckTimeout)
+	defer cancel()
+
+	a.nsValidator.Validate(checkCtx, routines)
 }
 
 // clearPeriodicSchedulerJobs deletes only scheduled jobs that correspond to invalidated routines.

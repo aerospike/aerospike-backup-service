@@ -18,11 +18,7 @@ var compressionModes = []CompressionMode{CompressionModeNone, CompressionModeZST
 
 // Validate checks that the compression mode is supported.
 func (m CompressionMode) Validate() error {
-	if _, ok := canonicalEnum(m, compressionModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("compression mode", m, compressionModes)
+	return validateEnum("compression mode", m, compressionModes)
 }
 
 // ToModel converts the DTO compression mode to the model type.

@@ -2,10 +2,14 @@ package model
 
 import (
 	"time"
+
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 // RestorePolicy represents a policy for the restore operation.
 type RestorePolicy struct {
+	// Mode is how the server restores a server-side backup; empty for a scan restore.
+	Mode RestoreMode
 	// The number of concurrent record readers from backup files. Default: 20
 	Parallel *int
 	// Do not restore any record data (metadata or bin data).
@@ -35,6 +39,8 @@ type RestorePolicy struct {
 	SetList []string
 	// The bins to restore (optional, an empty list implies restoring all bins).
 	BinList []string
+	// FilterExpression is the base64 encoded filter expression of a server restore.
+	FilterExpression string
 	// Replace records. This controls how records from the backup overwrite existing records in
 	// the namespace. By default, restoring a record from a backup only replaces the bins
 	// contained in the backup; all other bins of an existing record remain untouched.
@@ -59,44 +65,36 @@ type RestorePolicy struct {
 	CompressionPolicy *CompressionPolicy
 	// Configuration of retries for each restore write operation.
 	RetryPolicy *RetryPolicy
+	// MaxInflight is the maximum number of outstanding writes per node of a fuzzy server restore.
+	MaxInflight *int
+	// IgnoreRecordError lets a fuzzy server restore go on when a record fails to write.
+	IgnoreRecordError *bool
+	// ApplyMetadataLast makes a fuzzy server restore create the secondary indexes and UDFs after
+	// the records.
+	ApplyMetadataLast *bool
 	// Amount of extra time-to-live to add to records that have expirable void-times.
 	// Must be set in seconds.
 	ExtraTTL *int64
 }
 
-func (p *RestorePolicy) GetRetryPolicyOrDefault() *RetryPolicy {
-	if p.RetryPolicy != nil {
-		return p.RetryPolicy
-	}
-
-	return defaultConfig.restorePolicy.RetryPolicy
+// IsUniqueOrDefault reports whether the restore creates records only (CREATE_ONLY), leaving
+// existing ones as they are.
+func (p *RestorePolicy) IsUniqueOrDefault() bool {
+	return ptr.ValueOr(p.Unique, *defaultConfig.restorePolicy.Unique)
 }
 
 func (p *RestorePolicy) GetParallelOrDefault() int {
-	if p.Parallel != nil {
-		return *p.Parallel
-	}
-	return *defaultConfig.restorePolicy.Parallel
+	return ptr.ValueOr(p.Parallel, *defaultConfig.restorePolicy.Parallel)
 }
 
 func (p *RestorePolicy) GetMaxAsyncBatchesOrDefault() int {
-	if p.MaxAsyncBatches != nil {
-		return *p.MaxAsyncBatches
-	}
-	return *defaultConfig.restorePolicy.MaxAsyncBatches
+	return ptr.ValueOr(p.MaxAsyncBatches, *defaultConfig.restorePolicy.MaxAsyncBatches)
 }
 
 func (p *RestorePolicy) GetBatchSizeOrDefault() int {
-	if p.BatchSize != nil {
-		return *p.BatchSize
-	}
-	return *defaultConfig.restorePolicy.BatchSize
+	return ptr.ValueOr(p.BatchSize, *defaultConfig.restorePolicy.BatchSize)
 }
 
 func (p *RestorePolicy) GetSocketTimeoutOrDefault() time.Duration {
-	if p != nil && p.SocketTimeout != nil {
-		return *p.SocketTimeout
-	}
-
-	return DefaultSocketTimeout
+	return ptr.ValueOr(p.SocketTimeout, DefaultSocketTimeout)
 }

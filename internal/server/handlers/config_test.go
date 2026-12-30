@@ -198,6 +198,61 @@ func TestService_UpdateConfig_ReplacesConfig(t *testing.T) {
 	assert.Contains(t, svc.config.BackupConfigCopy().AerospikeClusters, "c1")
 }
 
+// A routine that the new configuration drops is invalidated, which is what unschedules it.
+func TestReplacingConfig_InvalidatesDroppedRoutine(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler func(*Service) http.HandlerFunc
+		request func(context.Context) *http.Request
+		expect  func(*configuration.MockManager)
+	}{
+		{
+			name:    "update",
+			handler: func(s *Service) http.HandlerFunc { return s.UpdateConfig },
+			request: func(ctx context.Context) *http.Request {
+				return httptest.NewRequestWithContext(
+					ctx, http.MethodPut, "/v1/config", strings.NewReader(putConfigWithCluster))
+			},
+			expect: func(m *configuration.MockManager) {
+				m.EXPECT().Write(gomock.Any(), gomock.Any()).Return(nil)
+			},
+		},
+		{
+			name:    "apply",
+			handler: func(s *Service) http.HandlerFunc { return s.ApplyConfig },
+			request: func(ctx context.Context) *http.Request {
+				return httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/config/apply", nil)
+			},
+			expect: func(m *configuration.MockManager) {
+				m.EXPECT().Read(gomock.Any()).Return(model.NewConfig(), nil)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, ctrl := newConfigTestService(t)
+			entities := addValidBackupConfig(svc)
+			svc.config.PopInvalidatedRoutineNames() // drain the AddRoutine invalidation
+
+			manager := configuration.NewMockManager(ctrl)
+			tt.expect(manager)
+			svc.configurationManager = manager
+
+			applier := service.NewMockConfigApplier(ctrl)
+			applier.EXPECT().ApplyNewConfig(gomock.Any())
+			svc.configApplier = applier
+
+			w := httptest.NewRecorder()
+			tt.handler(svc)(w, tt.request(t.Context()))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Empty(t, svc.config.Routines())
+			assert.Equal(t, []string{entities.routineName}, svc.config.PopInvalidatedRoutineNames())
+		})
+	}
+}
+
 func TestService_UpdateConfig_PreservesSecretOnRoundTrip(t *testing.T) {
 	const realPassword = "real-secret-password"
 

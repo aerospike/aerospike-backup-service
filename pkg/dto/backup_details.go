@@ -24,6 +24,7 @@ type BackupDetails struct {
 	// The namespace of a backup.
 	Namespace string `yaml:"namespace" json:"namespace" example:"testNamespace"`
 	// The total number of records backed up.
+	// An estimate for server-side backups.
 	RecordCount uint64 `yaml:"record-count" json:"record-count" format:"int64" example:"100"`
 	// The size of the backup in bytes.
 	ByteCount uint64 `yaml:"byte-count" json:"byte-count" format:"int64" example:"2000"`
@@ -42,14 +43,13 @@ type BackupDetails struct {
 	Compression string `yaml:"compression" json:"compression"`
 	// Encryption specifies the encryption mode used for the backup (NONE, AES128, AES256).
 	Encryption string `yaml:"encryption" json:"encryption"`
+	// The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A
+	// fuzzy backup restores only in restore mode fuzzy.
+	Consistency string `yaml:"consistency,omitempty" json:"consistency,omitempty" enums:"strict,fuzzy" example:"strict" extensions:"x-backup-mode=server"` //nolint:lll
 }
 
 // NewBackupDetailsFromModel creates a new BackupDetails from a model.BackupDetails.
 func NewBackupDetailsFromModel(m *model.BackupDetails, config *model.BackupConfig) *BackupDetails {
-	if m == nil {
-		return nil
-	}
-
 	var d BackupDetails
 	d.fromModel(m, config)
 	return &d
@@ -60,8 +60,7 @@ func (d *BackupDetails) fromModel(m *model.BackupDetails, config *model.BackupCo
 	d.Created = m.Created
 	d.Timestamp = m.Created.UnixMilli()
 	d.Finished = m.Finished
-	d.FinishedTimestamp = m.Finished.UnixMilli()
-	d.Duration = uint(m.Finished.Sub(d.Created) / time.Second)
+	d.FinishedTimestamp, d.Duration = finishTimestampAndDuration(m.Created, m.Finished)
 	d.From = m.From
 	d.Namespace = m.Namespace
 	d.RecordCount = m.RecordCount
@@ -72,4 +71,16 @@ func (d *BackupDetails) fromModel(m *model.BackupDetails, config *model.BackupCo
 	d.Encryption = m.Encryption.String()
 	d.Compression = m.Compression.String()
 	d.Storage = NewStorageFromModel(m.Storage, config)
+	d.Consistency = string(m.Consistency)
+}
+
+// finishTimestampAndDuration returns the finish time in epoch millis and the duration in
+// seconds, both zero when the finish time is unknown.
+func finishTimestampAndDuration(created, finished time.Time) (int64, uint) {
+	if finished.IsZero() {
+		return 0, 0
+	}
+
+	// Server-side times come from the cluster's clock and Created from the service's.
+	return finished.UnixMilli(), uint(max(finished.Sub(created), 0) / time.Second)
 }

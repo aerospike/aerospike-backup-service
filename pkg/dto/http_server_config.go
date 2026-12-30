@@ -42,9 +42,6 @@ func (s *ServerConfigHTTP) ToModel() *model.ServerConfigHTTP {
 }
 
 func (s *ServerConfigHTTP) fromModel(m *model.ServerConfigHTTP) {
-	if m == nil {
-		return
-	}
 	s.ListenerConfig = newListenerFromModel(m.ListenerConfig)
 	s.Port = NewPortFromModel(m.Port)
 }
@@ -88,11 +85,11 @@ func (r *RateLimiterConfig) Validate() error {
 	if r == nil {
 		return nil
 	}
-	if r.Tps != nil && *r.Tps <= 0 {
-		return errValidationNonPositive("tps", *r.Tps)
-	}
-	if r.Size != nil && *r.Size <= 0 {
-		return errValidationNonPositive("size", *r.Size)
+	if err := errors.Join(
+		validatePositive("tps", r.Tps),
+		validatePositive("size", r.Size),
+	); err != nil {
+		return err
 	}
 	if err := validateUniqueNonEmpty("white-list", r.WhiteList); err != nil {
 		return err
@@ -123,9 +120,6 @@ func (r *RateLimiterConfig) ToModel() *model.RateLimiterConfig {
 }
 
 func (r *RateLimiterConfig) fromModel(m *model.RateLimiterConfig) {
-	if m == nil {
-		return
-	}
 	r.Tps = m.Tps
 	r.Size = m.Size
 	r.WhiteList = m.WhiteList

@@ -25,3 +25,10 @@ func TestCompressionPolicy_ToLibraryPolicy_Nil(t *testing.T) {
 
 	assert.Nil(t, policy.ToLibraryPolicy())
 }
+
+func TestCompressionPolicy_GetModeOrDefault(t *testing.T) {
+	var unset *CompressionPolicy
+
+	assert.Equal(t, CompressionModeNone, unset.GetModeOrDefault())
+	assert.Equal(t, CompressionModeZSTD, (&CompressionPolicy{Mode: CompressionModeZSTD}).GetModeOrDefault())
+}

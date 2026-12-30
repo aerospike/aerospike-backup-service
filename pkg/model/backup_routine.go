@@ -1,8 +1,6 @@
 package model
 
 import (
-	"bytes"
-	"encoding/gob"
 	"fmt"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/cron"
@@ -90,96 +88,4 @@ func (r *BackupRoutine) NextRun() (*BackupTime, error) {
 	}
 
 	return NewBackupTime(nextFullBackup, nextIncrementalBackup), nil
-}
-
-func init() {
-	// Register all concrete types that can appear in interface fields of BackupRoutine
-	// with encoding/gob. BackupRoutine.Copy() uses gob to perform a deep copy via
-	// encode/decode round-trip. If a concrete implementation of an interface
-	// is not registered here, gob will panic at runtime when encoding/decoding that value.
-	gob.Register(&LocalStorage{})
-	gob.Register(&S3Storage{})
-	gob.Register(&GcpStorage{})
-	gob.Register(&AzureStorage{})
-	gob.Register(&AzureADAuth{})
-	gob.Register(&AzureSharedKeyAuth{})
-}
-
-// backupRoutineGob is BackupRoutine without the resolved timezone. gob cannot
-// encode time.Location (no exported fields), so Copy() round-trips through this type.
-type backupRoutineGob struct {
-	Name               string
-	BackupPolicy       *BackupPolicy
-	SourceCluster      *AerospikeCluster
-	Storage            Storage
-	SecretAgent        *SecretAgent
-	IntervalCron       string
-	IncrIntervalCron   string
-	TimezoneConfigured string
-	Namespaces         []string
-	SetList            []string
-	BinList            []string
-	RackList           []int
-	PartitionList      string
-	NodeList           []string
-	FilterExpression   string
-	Disabled           bool
-}
-
-func toBackupRoutineGob(r *BackupRoutine) backupRoutineGob {
-	return backupRoutineGob{
-		Name:               r.Name,
-		BackupPolicy:       r.BackupPolicy,
-		SourceCluster:      r.SourceCluster,
-		Storage:            r.Storage,
-		SecretAgent:        r.SecretAgent,
-		IntervalCron:       r.IntervalCron,
-		IncrIntervalCron:   r.IncrIntervalCron,
-		TimezoneConfigured: r.Timezone.Configured,
-		Namespaces:         r.Namespaces,
-		SetList:            r.SetList,
-		BinList:            r.BinList,
-		RackList:           r.RackList,
-		PartitionList:      r.PartitionList,
-		NodeList:           r.NodeList,
-		FilterExpression:   r.FilterExpression,
-		Disabled:           r.Disabled,
-	}
-}
-
-// Copy returns a deep copy of the BackupRoutine.
-// Long-running backup/restore operations must work on an immutable routine snapshot.
-// A shallow copy would still share nested pointers/slices and could observe config changes mid-run.
-func (r *BackupRoutine) Copy() *BackupRoutine {
-	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(toBackupRoutineGob(r)); err != nil {
-		panic(err) // if happens, registered failed types in init()
-	}
-
-	var copied backupRoutineGob
-	if err := gob.NewDecoder(&buf).Decode(&copied); err != nil {
-		panic(err) // should never happen
-	}
-
-	return &BackupRoutine{
-		Name:             copied.Name,
-		BackupPolicy:     copied.BackupPolicy,
-		SourceCluster:    copied.SourceCluster,
-		Storage:          copied.Storage,
-		SecretAgent:      copied.SecretAgent,
-		IntervalCron:     copied.IntervalCron,
-		IncrIntervalCron: copied.IncrIntervalCron,
-		Timezone: Location{
-			resolved:   r.Timezone.resolved, // immutable; shared pointer is safe
-			Configured: copied.TimezoneConfigured,
-		},
-		Namespaces:       copied.Namespaces,
-		SetList:          copied.SetList,
-		BinList:          copied.BinList,
-		RackList:         copied.RackList,
-		PartitionList:    copied.PartitionList,
-		NodeList:         copied.NodeList,
-		FilterExpression: copied.FilterExpression,
-		Disabled:         copied.Disabled,
-	}
 }

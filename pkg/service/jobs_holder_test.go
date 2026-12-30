@@ -6,12 +6,13 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/restoreexecutor"
 	"github.com/aerospike/backup-go/models"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
 const (
@@ -19,30 +20,23 @@ const (
 	byteWritten   = 100
 )
 
-// mockRestoreHandler implements the restoreexecutor.RestoreHandler for testing.
+// mockRestoreHandler implements the RestoreHandler for testing.
 type mockRestoreHandler struct{}
 
-func (m *mockRestoreHandler) GetStats() *models.RestoreStats {
-	stats := models.NewRestoreStats()
-	stats.ReadRecords.Add(1)
-	stats.BytesWritten.Add(byteWritten)
-	return stats
+func (m *mockRestoreHandler) Status() model.RestoreRun {
+	return model.RestoreRun{Counters: model.RestoreCounters{ReadRecords: 1, BytesWritten: byteWritten}}
 }
 
 func (m *mockRestoreHandler) Wait(_ context.Context) error {
 	return nil
 }
 
-func (m *mockRestoreHandler) GetMetrics() *models.Metrics {
-	return nil
-}
-
-var _ restoreexecutor.RestoreHandler = (*mockRestoreHandler)(nil)
+var _ RestoreHandler = (*mockRestoreHandler)(nil)
 
 func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 	t.Run("concurrently modify job and succeed", func(t *testing.T) {
-		holder := newStartedJobsHolder(t)
-		jobID := newJobID(holder, "test-label")
+		holder := NewRestoreJobsHolder()
+		jobID := newJobID(holder)
 
 		recordsPerGoroutine := uint64(10)
 		var wg sync.WaitGroup
@@ -52,13 +46,13 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 			// Concurrently add handlers
 			go func() {
 				defer wg.Done()
-				holder.addHandler(jobID, &mockRestoreHandler{})
+				holder.AddHandler(jobID, &mockRestoreHandler{})
 			}()
 
 			// Concurrently add total records
 			go func() {
 				defer wg.Done()
-				holder.addTotalRecords(jobID, recordsPerGoroutine)
+				holder.AddTotalRecords(jobID, recordsPerGoroutine)
 			}()
 		}
 
@@ -70,20 +64,19 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 		assert.NotNil(t, status)
 
 		// Assert against the fields of the returned status object
-		assert.Equal(t, model.RestoreRunning, status.Status) // Job is still running until finishJob is called
+		assert.Equal(t, model.RestoreRunning, status.Status) // Job is still running until FinishJob is called
 		assert.NotNil(t, status.CurrentRestore)
 		assert.Equal(t, uint64(numGoroutines)*recordsPerGoroutine, status.CurrentRestore.TotalRecords,
 			"TotalRecords should be %d", uint64(numGoroutines)*recordsPerGoroutine)
 		assert.Equal(t, uint64(numGoroutines), status.CurrentRestore.DoneRecords,
 			"DoneRecords should be %d", uint64(numGoroutines)) // Each handler adds 1 record
-		assert.NotNil(t, status.Counters)
-		assert.Equal(t, uint64(numGoroutines), status.Counters.GetReadRecords(),
+		assert.Equal(t, uint64(numGoroutines), status.Counters.ReadRecords,
 			"Counters.Records should be %d", uint64(numGoroutines))
-		assert.Equal(t, uint64(numGoroutines)*byteWritten, status.Counters.GetBytesWritten(),
+		assert.Equal(t, uint64(numGoroutines)*byteWritten, status.Counters.BytesWritten,
 			"Counters.Bytes should be %d", uint64(numGoroutines)*byteWritten)
 
 		// finish job
-		holder.finishJob(jobID, nil, slog.New(slog.DiscardHandler))
+		holder.FinishJob(jobID, nil, slog.New(slog.DiscardHandler))
 		job, err = holder.getJob(jobID)
 		require.NoError(t, err)
 		status = job.buildStatus()
@@ -96,24 +89,24 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 	})
 
 	t.Run("job is canceled", func(t *testing.T) {
-		holder := newStartedJobsHolder(t)
-		jobID := newJobID(holder, "test-label")
+		holder := NewRestoreJobsHolder()
+		jobID := newJobID(holder)
 		recordsPerGoroutine := uint64(10)
 
 		var wg sync.WaitGroup
 
 		for range numGoroutines {
 			wg.Go(func() {
-				holder.addHandler(jobID, &mockRestoreHandler{})
+				holder.AddHandler(jobID, &mockRestoreHandler{})
 			})
 			wg.Go(func() {
-				holder.addTotalRecords(jobID, recordsPerGoroutine)
+				holder.AddTotalRecords(jobID, recordsPerGoroutine)
 			})
 		}
 
 		wg.Go(func() {
 			// finish job with cancellation
-			holder.finishJob(jobID, context.Canceled, slog.New(slog.DiscardHandler))
+			holder.FinishJob(jobID, context.Canceled, slog.New(slog.DiscardHandler))
 		})
 
 		wg.Wait()
@@ -133,8 +126,8 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 	})
 
 	t.Run("job is failed", func(t *testing.T) {
-		holder := newStartedJobsHolder(t)
-		jobID := newJobID(holder, "test-label")
+		holder := NewRestoreJobsHolder()
+		jobID := newJobID(holder)
 		failErr := errors.New("something went wrong")
 		recordsPerGoroutine := uint64(10)
 
@@ -142,16 +135,16 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 
 		for range numGoroutines {
 			wg.Go(func() {
-				holder.addHandler(jobID, &mockRestoreHandler{})
+				holder.AddHandler(jobID, &mockRestoreHandler{})
 			})
 			wg.Go(func() {
-				holder.addTotalRecords(jobID, recordsPerGoroutine)
+				holder.AddTotalRecords(jobID, recordsPerGoroutine)
 			})
 		}
 
 		wg.Go(func() {
 			// finish job with failure
-			holder.finishJob(jobID, failErr, slog.New(slog.DiscardHandler))
+			holder.FinishJob(jobID, failErr, slog.New(slog.DiscardHandler))
 		})
 
 		wg.Wait()
@@ -171,14 +164,14 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 	})
 
 	t.Run("job failed due to restore pre-requisites", func(t *testing.T) {
-		holder := newStartedJobsHolder(t)
-		jobID := newJobID(holder, "test-label")
+		holder := NewRestoreJobsHolder()
+		jobID := newJobID(holder)
 		failErr := errors.Join(
 			ErrRestorePrerequisitesFailed,
 			errors.New("destination cluster does not have required namespace: ns1"),
 		)
 
-		holder.finishJob(jobID, failErr, slog.New(slog.DiscardHandler))
+		holder.FinishJob(jobID, failErr, slog.New(slog.DiscardHandler))
 
 		job, err := holder.getJob(jobID)
 		require.NoError(t, err)
@@ -190,24 +183,11 @@ func TestRestoreJobsHolder_ConcurrentModification(t *testing.T) {
 	})
 }
 
-func TestRestoreJobsHolder_JobsEndWithTheServiceContext(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	holder := NewRestoreJobsHolder()
-	holder.Start(ctx)
-
-	_, jobCtx := holder.newJob("running")
-	require.NoError(t, jobCtx.Err())
-
-	cancel()
-
-	require.ErrorIs(t, jobCtx.Err(), context.Canceled, "a job must not outlive the service")
-}
-
 func TestRestoreJobsHolder_FinishReleasesJobContext(t *testing.T) {
-	holder := newStartedJobsHolder(t)
-	jobID, ctx := holder.newJob("done")
+	holder := NewRestoreJobsHolder()
+	jobID, ctx := holder.NewJob()
 
-	holder.finishJob(jobID, nil, slog.New(slog.DiscardHandler))
+	holder.FinishJob(jobID, nil, slog.New(slog.DiscardHandler))
 
 	require.ErrorIs(t, ctx.Err(), context.Canceled, "a finished job must not keep its context alive")
 	job, err := holder.getJob(jobID)
@@ -216,15 +196,15 @@ func TestRestoreJobsHolder_FinishReleasesJobContext(t *testing.T) {
 }
 
 func TestRestoreJobsHolder_StatusCounts(t *testing.T) {
-	holder := newStartedJobsHolder(t)
-	jobRunning := newJobID(holder, "running")
-	jobDone := newJobID(holder, "done")
-	jobCanceled := newJobID(holder, "canceled")
-	jobFailed := newJobID(holder, "failed")
+	holder := NewRestoreJobsHolder()
+	jobRunning := newJobID(holder)
+	jobDone := newJobID(holder)
+	jobCanceled := newJobID(holder)
+	jobFailed := newJobID(holder)
 
-	holder.finishJob(jobDone, nil, slog.New(slog.DiscardHandler))
-	holder.finishJob(jobCanceled, context.Canceled, slog.New(slog.DiscardHandler))
-	holder.finishJob(jobFailed, errors.New("failed"), slog.New(slog.DiscardHandler))
+	holder.FinishJob(jobDone, nil, slog.New(slog.DiscardHandler))
+	holder.FinishJob(jobCanceled, context.Canceled, slog.New(slog.DiscardHandler))
+	holder.FinishJob(jobFailed, errors.New("failed"), slog.New(slog.DiscardHandler))
 
 	counts := holder.StatusCounts()
 	assert.Equal(t, 1, counts[model.RestoreRunning])
@@ -232,7 +212,7 @@ func TestRestoreJobsHolder_StatusCounts(t *testing.T) {
 	assert.Equal(t, 1, counts[model.RestoreCanceled])
 	assert.Equal(t, 1, counts[model.RestoreFailure])
 
-	holder.finishJob(jobRunning, nil, slog.New(slog.DiscardHandler))
+	holder.FinishJob(jobRunning, nil, slog.New(slog.DiscardHandler))
 	counts = holder.StatusCounts()
 	assert.Zero(t, counts[model.RestoreRunning])
 	assert.Equal(t, 2, counts[model.RestoreSuccess])
@@ -240,19 +220,166 @@ func TestRestoreJobsHolder_StatusCounts(t *testing.T) {
 	assert.Equal(t, 1, counts[model.RestoreFailure])
 }
 
-// newStartedJobsHolder returns a holder that accepts jobs for the duration of the test.
-func newStartedJobsHolder(t *testing.T) *RestoreJobsHolder {
-	t.Helper()
-
-	holder := NewRestoreJobsHolder()
-	holder.Start(t.Context())
-
-	return holder
-}
-
 // newJobID starts a job and drops the context the caller under test does not need.
-func newJobID(holder *RestoreJobsHolder, label string) model.RestoreJobID {
-	id, _ := holder.newJob(label)
+func newJobID(holder *RestoreJobsHolder) model.RestoreJobID {
+	id, _ := holder.NewJob()
 
 	return id
+}
+
+func TestRestoreJobsHolder_GetFilteredJobs(t *testing.T) {
+	holder := NewRestoreJobsHolder()
+
+	older := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := time.Date(2024, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	holder.Store(model.RestoreJobID(1), &restoreJob{started: older, status: model.RestoreSuccess})
+	holder.Store(model.RestoreJobID(2), &restoreJob{started: newer, status: model.RestoreFailure})
+	holder.Store(model.RestoreJobID(3), &restoreJob{started: newer, status: model.RestoreRunning})
+
+	t.Run("no filters returns all jobs", func(t *testing.T) {
+		results := holder.GetFilteredJobs(model.TimeBounds{}, model.StatusFilter{})
+		assert.Len(t, results, 3)
+	})
+
+	t.Run("time bounds filter excludes jobs outside the window", func(t *testing.T) {
+		from := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
+		results := holder.GetFilteredJobs(model.TimeBounds{FromTime: &from}, model.StatusFilter{})
+		assert.Len(t, results, 2)
+		assert.NotContains(t, results, model.RestoreJobID(1))
+	})
+
+	t.Run("status filter includes only matching statuses", func(t *testing.T) {
+		statusFilter := model.NewStatusFilter([]model.RestoreState{model.RestoreSuccess}, false)
+		results := holder.GetFilteredJobs(model.TimeBounds{}, statusFilter)
+		assert.Len(t, results, 1)
+		assert.Contains(t, results, model.RestoreJobID(1))
+	})
+
+	t.Run("status filter in exclude mode omits matching statuses", func(t *testing.T) {
+		statusFilter := model.NewStatusFilter([]model.RestoreState{model.RestoreRunning}, true)
+		results := holder.GetFilteredJobs(model.TimeBounds{}, statusFilter)
+		assert.Len(t, results, 2)
+		assert.NotContains(t, results, model.RestoreJobID(3))
+	})
+
+	t.Run("combined time bounds and status filter", func(t *testing.T) {
+		from := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
+		statusFilter := model.NewStatusFilter([]model.RestoreState{model.RestoreFailure}, false)
+		results := holder.GetFilteredJobs(model.TimeBounds{FromTime: &from}, statusFilter)
+		assert.Len(t, results, 1)
+		assert.Contains(t, results, model.RestoreJobID(2))
+	})
+}
+
+// A job id the holder does not know is reported as model.ErrNotFound, which the HTTP layer
+// answers with 404.
+func TestRestoreJobsHolder_UnknownJob(t *testing.T) {
+	t.Parallel()
+	holder := NewRestoreJobsHolder()
+
+	_, err := holder.JobStatus(42)
+	require.ErrorIs(t, err, model.ErrNotFound)
+	require.ErrorContains(t, err, "42")
+
+	require.ErrorIs(t, holder.CancelRestore(42), model.ErrNotFound)
+}
+
+func TestSumRestoreRuns(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		runs []model.RestoreRun
+		want model.RestoreRun
+	}{
+		{
+			name: "counters and throughput add up",
+			runs: []model.RestoreRun{
+				{
+					Counters: model.RestoreCounters{ReadRecords: 1, InsertedRecords: 1},
+					Metrics:  &models.Metrics{RecordsPerSecond: 10, KilobytesPerSecond: 100},
+					Progress: 0.5,
+				},
+				{
+					Counters: model.RestoreCounters{ReadRecords: 2},
+					Metrics:  &models.Metrics{RecordsPerSecond: 5, KilobytesPerSecond: 50},
+					Progress: 0.25,
+				},
+			},
+			want: model.RestoreRun{
+				Counters: model.RestoreCounters{ReadRecords: 3, InsertedRecords: 1},
+				Metrics:  &models.Metrics{RecordsPerSecond: 15, KilobytesPerSecond: 150},
+				Progress: 0.75,
+			},
+		},
+		{
+			name: "a run with no throughput adds none",
+			runs: []model.RestoreRun{
+				{Counters: model.RestoreCounters{ReadRecords: 1}},
+				{Counters: model.RestoreCounters{ReadRecords: 2}, Metrics: &models.Metrics{RecordsPerSecond: 5}},
+			},
+			want: model.RestoreRun{
+				Counters: model.RestoreCounters{ReadRecords: 3},
+				Metrics:  &models.Metrics{RecordsPerSecond: 5},
+			},
+		},
+		{name: "no runs"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctrl := gomock.NewController(t)
+
+			handlers := make([]RestoreHandler, 0, len(tt.runs))
+			for _, run := range tt.runs {
+				handler := NewMockRestoreHandler(ctrl)
+				handler.EXPECT().Status().Return(run)
+				handlers = append(handlers, handler)
+			}
+
+			assert.Equal(t, tt.want, sumRestoreRuns(handlers))
+		})
+	}
+}
+
+// TestRestoreJob_BuildStatus_Progress checks that a job measures its progress by the record
+// counts when it has a total, and takes the progress its handlers report when it has none.
+func TestRestoreJob_BuildStatus_Progress(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		totalRecords uint64
+		want         float64
+	}{
+		{name: "records read out of the total", totalRecords: 40, want: 0.25},
+		{name: "the handlers' progress when there is no total", want: 0.75},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := NewMockRestoreHandler(gomock.NewController(t))
+			handler.EXPECT().Status().Return(model.RestoreRun{
+				Counters: model.RestoreCounters{ReadRecords: 10},
+				Progress: 0.75,
+			})
+
+			job := &restoreJob{
+				status:       model.RestoreRunning,
+				started:      time.Now().Add(-time.Minute),
+				totalRecords: tt.totalRecords,
+				handlers:     []RestoreHandler{handler},
+			}
+
+			current := job.buildStatus().CurrentRestore
+
+			assert.InDelta(t, tt.want, current.Progress, 1e-9)
+			assert.Equal(t, uint64(10), current.DoneRecords)
+			assert.NotNil(t, current.EstimatedEndTime)
+		})
+	}
 }

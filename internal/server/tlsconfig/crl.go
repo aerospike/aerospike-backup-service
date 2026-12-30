@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/big"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -15,6 +17,9 @@ import (
 )
 
 const pemCRLType = "X509 CRL"
+
+// oidDeltaCRLIndicator is the critical extension that marks a delta CRL (RFC 5280, 5.2.4).
+var oidDeltaCRLIndicator = asn1.ObjectIdentifier{2, 5, 29, 27}
 
 var (
 	errCertificateRevoked = errors.New("client certificate is revoked")
@@ -79,27 +84,30 @@ func parseCRLs(data []byte, path string) ([]*x509.RevocationList, error) {
 		if parseErr != nil {
 			return nil, fmt.Errorf("client CRL file %q contains an invalid CRL: %w", path, parseErr)
 		}
+		if isDeltaCRL(list) {
+			return nil, fmt.Errorf("client CRL file %q contains a delta CRL; only full CRLs are supported", path)
+		}
 		lists = append(lists, list)
 	}
 
 	return lists, nil
 }
 
+// isDeltaCRL reports whether the list holds only the revocations added since its base CRL,
+// so it cannot answer for the issuer on its own.
+func isDeltaCRL(list *x509.RevocationList) bool {
+	return slices.ContainsFunc(list.Extensions, func(ext pkix.Extension) bool {
+		return ext.Id.Equal(oidDeltaCRLIndicator)
+	})
+}
+
 func indexCRL(list *x509.RevocationList) *indexedCRL {
 	revoked := make(map[string]struct{}, len(list.RevokedCertificateEntries))
 	for _, entry := range list.RevokedCertificateEntries {
-		revoked[serialKey(entry.SerialNumber)] = struct{}{}
+		revoked[entry.SerialNumber.String()] = struct{}{}
 	}
 
 	return &indexedCRL{list: list, revokedSerials: revoked}
-}
-
-func serialKey(serial *big.Int) string {
-	if serial == nil {
-		return ""
-	}
-
-	return serial.String()
 }
 
 // ClientCertificateVerifier validates an already verified client TLS connection.
@@ -153,7 +161,7 @@ func (idx *crlIndex) verifyLeafAgainstChain(chain []*x509.Certificate, now time.
 			return err
 		}
 
-		if _, revoked := chosen.revokedSerials[serialKey(cert.SerialNumber)]; revoked {
+		if _, revoked := chosen.revokedSerials[cert.SerialNumber.String()]; revoked {
 			return fmt.Errorf("%w: serial %s", errCertificateRevoked, cert.SerialNumber)
 		}
 	}

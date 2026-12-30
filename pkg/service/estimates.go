@@ -4,70 +4,67 @@ import (
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/backupexecutor"
 	"github.com/aerospike/backup-go/models"
 )
 
-func currentBackupStatus(handlers backupexecutor.BackupHandler) *model.RunningJob {
-	if handlers == nil {
+// currentBackupStatus is the state of the backup the handler runs, or nil when none is running or
+// it has not started. Progress is capped at 99% while the backup runs.
+// A server backup reports its server jobs, the running jobs' throughput and the records the jobs
+// have backed up so far. It reports no total: the server counts no records to back up.
+func currentBackupStatus(handler RoutineBackupHandler) *model.RunningJob {
+	if handler == nil {
 		return nil
 	}
 
-	// for backups, we don't store info on finished jobs; If we have a backup handler => it's running.
-	stats := handlers.GetStats()
-	if stats == nil { // no running jobs
+	// A handler is registered while its backup runs, so having one means the backup is running.
+	run := handler.Status()
+	if run == nil { // registered, not started yet
 		return nil
 	}
 
-	var done = stats.ReadRecords.Load()
-	var total = stats.TotalRecords.Load()
-
-	progress := 0.0
-	if total != 0 {
-		progress = min(float64(done)/float64(total), 0.99) // percentage should not exceed 99%.
-	}
-
-	endTime := calculateEstimatedEndTime(stats.StartTime, progress)
-
-	return &model.RunningJob{
-		StartTime:        stats.StartTime,
-		FinishTime:       nil,
-		DoneRecords:      done,
-		TotalRecords:     total,
-		EstimatedEndTime: endTime,
+	progress := min(run.Progress, 0.99)
+	job := &model.RunningJob{
+		StartTime:        run.StartTime,
+		EstimatedEndTime: calculateEstimatedEndTime(run.StartTime, progress),
 		Progress:         progress,
-		Metrics:          handlers.GetMetrics(),
 	}
+	if run.Scan != nil {
+		job.DoneRecords = run.Scan.DoneRecords
+		job.TotalRecords = run.Scan.TotalRecords
+		job.Metrics = run.Scan.Metrics
+	}
+	if run.Server != nil {
+		job.DoneRecords = run.Server.RecordsBackedUp()
+		job.ServerJobs = run.Server.Jobs
+		job.Metrics = run.Server.Metrics
+	}
+
+	return job
 }
 
-// NewRestoreRunningJob created new RunningJob for restore with calculated estimated time and percentage.
+// NewRestoreRunningJob creates a RunningJob for a restore that has got as far as progress, from 0
+// to 1, with its percentage and estimated end time. total is zero for a mode that knows no total.
 func NewRestoreRunningJob(
 	startTime time.Time,
 	finishTime *time.Time,
 	done, total uint64,
+	progress float64,
 	metrics *models.Metrics,
 	jobStatus model.RestoreState,
 ) *model.RunningJob {
-	if total == 0 { // edge case for empty restore
-		return &model.RunningJob{
-			StartTime:  startTime,
-			FinishTime: finishTime,
-		}
-	}
-
 	var (
-		progress         float64
+		shownProgress    float64
 		endTime          *time.Time
 		effectiveMetrics *models.Metrics
 	)
 
 	switch jobStatus {
 	case model.RestoreRunning:
-		progress = min(float64(done)/float64(total), 0.99) // percentage should not exceed 99%.
-		endTime = calculateEstimatedEndTime(startTime, progress)
+		shownProgress = min(progress, 0.99) // percentage should not exceed 99%.
+		endTime = calculateEstimatedEndTime(startTime, shownProgress)
 		effectiveMetrics = metrics
 	case model.RestoreSuccess:
-		progress = 1.0 // 100% only for successfully finished jobs.
+		shownProgress = 1.0 // 100% only for successfully finished jobs.
 	default:
 	}
 
@@ -77,7 +74,7 @@ func NewRestoreRunningJob(
 		DoneRecords:      done,
 		TotalRecords:     total,
 		EstimatedEndTime: endTime,
-		Progress:         progress,
+		Progress:         shownProgress,
 		Metrics:          effectiveMetrics,
 	}
 }

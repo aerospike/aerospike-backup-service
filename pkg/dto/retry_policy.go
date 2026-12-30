@@ -2,7 +2,6 @@ package dto
 
 import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
 )
 
 // RetryPolicy defines the configuration for retry attempts in case of failures.
@@ -40,11 +39,7 @@ func (r *RetryPolicy) Validate() error {
 		return errValidationInvalidValue("multiplier", *r.Multiplier, "must be greater or equal than 1")
 	}
 
-	if r.MaxRetries != nil && *r.MaxRetries < 0 {
-		return errValidationNegative("max-retries", *r.MaxRetries)
-	}
-
-	return nil
+	return validateNonNegative("max-retries", r.MaxRetries)
 }
 
 func (r *RetryPolicy) ToModel() *model.RetryPolicy {
@@ -53,9 +48,9 @@ func (r *RetryPolicy) ToModel() *model.RetryPolicy {
 	}
 
 	return &model.RetryPolicy{
-		BaseTimeout: optional.FromPtr(millisToDuration(r.BaseTimeout)),
+		BaseTimeout: millisToDuration(r.BaseTimeout),
 		Multiplier:  r.Multiplier,
-		MaxRetries:  optional.FromPtr(r.MaxRetries),
+		MaxRetries:  r.MaxRetries,
 	}
 }
 func newRetryPolicyFromModel(m *model.RetryPolicy) *RetryPolicy {
@@ -64,8 +59,8 @@ func newRetryPolicyFromModel(m *model.RetryPolicy) *RetryPolicy {
 	}
 
 	return &RetryPolicy{
-		BaseTimeout: durationToMillis(m.BaseTimeout.ToPtr()),
+		BaseTimeout: durationToMillis(m.BaseTimeout),
 		Multiplier:  m.Multiplier,
-		MaxRetries:  m.MaxRetries.ToPtr(),
+		MaxRetries:  m.MaxRetries,
 	}
 }

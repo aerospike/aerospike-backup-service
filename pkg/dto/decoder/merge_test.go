@@ -134,19 +134,6 @@ func TestMergeSecrets_ClearSecretWithEmptyString(t *testing.T) {
 	assert.Empty(t, incoming.AerospikeClusters["cluster1"].Credentials.Password)
 }
 
-func TestMergeSecrets_NilInput(t *testing.T) {
-	original := testComplexConfig()
-
-	require.NotPanics(t, func() {
-		err1 := MergeSecrets(nil, original)
-		assert.NoError(t, err1)
-		err2 := MergeSecrets(&original, nil)
-		assert.NoError(t, err2)
-		err3 := MergeSecrets(nil, nil)
-		assert.NoError(t, err3)
-	})
-}
-
 func TestMergeSecrets_NewEntityWithSentinel_StorageSecret(t *testing.T) {
 	existing := testConfig{
 		StorageProviders: map[string]testStorage{},

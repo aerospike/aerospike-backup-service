@@ -26,10 +26,26 @@ func TestRestorePolicy_ValidPolicy(t *testing.T) {
 			NoUdfs:             new(false),
 			SetList:            []string{"set1", "set2"},
 			BinList:            []string{"bin1", "bin2"},
+			FilterExpression:   "kwOTUQKjYWdlGQ==",
 		},
 	}
 	err := policy.Validate()
 	require.NoError(t, err)
+}
+
+func TestRestorePolicy_InvalidFilterExpression(t *testing.T) {
+	for _, value := range []string{"invalid-exp", "kwOTUQKj;YWdlGQ=="} {
+		policy := &RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{FilterExpression: value}}
+
+		require.ErrorContains(t, policy.Validate(), "failed to parse filter expression")
+	}
+}
+
+func TestRestorePolicy_FilterExpressionWhitespace(t *testing.T) {
+	policy := &RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{FilterExpression: " kwOTUQKj\r\nYWdl GQ==\n"}}
+
+	require.NoError(t, policy.Validate())
+	assert.Equal(t, "kwOTUQKjYWdlGQ==", policy.ToModel().FilterExpression)
 }
 
 func TestRestorePolicy_NilPolicy(t *testing.T) {
@@ -94,6 +110,25 @@ func TestRestorePolicy_InvalidMaxAsyncBatches(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "max-async-batches")
 	assert.Contains(t, err.Error(), "should be positive number")
+}
+
+func TestRestorePolicy_MaxInflightRange(t *testing.T) {
+	for _, tt := range []struct {
+		value   int
+		wantErr string
+	}{
+		{value: 1}, {value: 100000},
+		{value: 0, wantErr: "should be positive number"},
+		{value: 100001, wantErr: "Should not exceed 100000"},
+	} {
+		err := (&RestorePolicy{BaseRestorePolicy: BaseRestorePolicy{MaxInflight: new(tt.value)}}).Validate()
+		if tt.wantErr == "" {
+			require.NoError(t, err)
+			continue
+		}
+		require.ErrorContains(t, err, "max-inflight")
+		require.ErrorContains(t, err, tt.wantErr)
+	}
 }
 
 func TestRestorePolicy_InvalidBatchSize(t *testing.T) {

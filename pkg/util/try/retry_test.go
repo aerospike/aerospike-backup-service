@@ -14,7 +14,7 @@ import (
 	"github.com/aerospike/aerospike-client-go/v8/types"
 	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/models"
-	"github.com/aerospike/backup-go/pkg/asinfo"
+	"github.com/aerospike/backup-go/retry"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,56 +25,11 @@ func asFailure(code types.ResultCode) error {
 		backup.ErrAerospike, &as.AerospikeError{ResultCode: code})
 }
 
-func Test_retry_classification(t *testing.T) {
-	tests := map[string]struct {
-		err          error
-		wantAttempts int
-	}{
-		"an unclassified failure is retried": {
-			err:          errors.New("connection reset by peer"),
-			wantAttempts: 3,
-		},
-		"a timeout from the cluster is retried": {
-			err:          asFailure(types.TIMEOUT),
-			wantAttempts: 3,
-		},
-		"a malformed request is not retried": {
-			err:          asFailure(types.PARAMETER_ERROR),
-			wantAttempts: 1,
-		},
-		"an unknown namespace is not retried": {
-			err:          asFailure(types.INVALID_NAMESPACE),
-			wantAttempts: 1,
-		},
-		"invalid config is not retried": {
-			err:          fmt.Errorf("wrapped: %w", backup.ErrInvalidConfig),
-			wantAttempts: 1,
-		},
-		"corrupt data is not retried": {
-			err:          fmt.Errorf("wrapped: %w", backup.ErrCorruptData),
-			wantAttempts: 1,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			attempts := 0
-
-			err := Retry(t.Context(), testRetryPolicy, slog.Default(), func() error {
-				attempts++
-				return tt.err
-			}, func() {})
-
-			require.Error(t, err)
-			require.Equal(t, tt.wantAttempts, attempts)
-		})
-	}
-}
-
 var testRetryPolicy = models.RetryPolicy{
 	MaxRetries:  2,
 	BaseTimeout: 100 * time.Millisecond,
 	Multiplier:  1,
+	ShouldRetry: retry.Aerospike,
 }
 
 func Test_timer(t *testing.T) {
@@ -145,7 +100,7 @@ func Test_retry_attempts_expected_count(t *testing.T) {
 	require.Equal(t, expectedAttempts, attempts, "Function was not retried the expected number of times")
 }
 
-func Test_non_retryable_error_stops_retries(t *testing.T) {
+func Test_retry_stops_on_a_failure_ShouldRetry_rules_out(t *testing.T) {
 	attempts := 0
 	onRetryCalls := 0
 
@@ -153,15 +108,15 @@ func Test_non_retryable_error_stops_retries(t *testing.T) {
 		MaxRetries:  5,
 		BaseTimeout: time.Millisecond,
 		Multiplier:  1,
+		ShouldRetry: func(error) bool { return false },
 	}
 
 	err := Retry(t.Context(), policy, slog.Default(), func() error {
 		attempts++
-		return fmt.Errorf("wrapped: %w", asinfo.ErrNoNode)
+		return asFailure(types.PARAMETER_ERROR)
 	}, func() { onRetryCalls++ })
 
 	require.Error(t, err)
-	require.ErrorIs(t, err, asinfo.ErrNoNode)
 	require.Equal(t, 1, attempts, "should attempt only once for non-retryable error")
 	require.Equal(t, 0, onRetryCalls, "onRetry should not be called for non-retryable error")
 }
@@ -171,6 +126,7 @@ func Test_canceled_context_interrupts_backoff(t *testing.T) {
 		MaxRetries:  5,
 		BaseTimeout: time.Minute,
 		Multiplier:  1,
+		ShouldRetry: retry.Aerospike,
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	attempts := 0

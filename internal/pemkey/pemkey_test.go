@@ -24,7 +24,7 @@ func TestDecrypt(t *testing.T) {
 	require.NoError(t, err)
 	plainPKCS8 := pem.EncodeToMemory(&pem.Block{Type: pkcs8Type, Bytes: pkcs8DER})
 	encryptedPKCS8 := encryptPKCS8(t, key)
-	legacy := encryptLegacy(t, key)
+	legacy := encryptLegacy(t, x509.MarshalPKCS1PrivateKey(key))
 
 	decrypted := []struct {
 		name     string
@@ -78,6 +78,12 @@ func TestDecrypt(t *testing.T) {
 	}{
 		{name: "PKCS#8 wrong password", data: encryptedPKCS8, password: "wrong", wantErr: "incorrect password"},
 		{name: "legacy wrong password", data: legacy, password: "wrong", wantErr: "decryption password incorrect"},
+		{
+			name:     "legacy decrypting to something other than a key",
+			data:     encryptLegacy(t, []byte("not a key")),
+			password: password,
+			wantErr:  "decryption password incorrect",
+		},
 		{name: "PKCS#8 without a password", data: encryptedPKCS8, wantErr: "no key-file-password is set"},
 		{name: "legacy without a password", data: legacy, wantErr: "no key-file-password is set"},
 	}
@@ -109,14 +115,12 @@ func encryptPKCS8(t *testing.T, key *rsa.PrivateKey) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: encryptedPKCS8Type, Bytes: der})
 }
 
-func encryptLegacy(t *testing.T, key *rsa.PrivateKey) []byte {
+func encryptLegacy(t *testing.T, der []byte) []byte {
 	t.Helper()
 
 	//nolint:staticcheck // Legacy PEM encryption is what this package must keep reading.
 	//noinspection GoDeprecation
-	block, err := x509.EncryptPEMBlock(
-		rand.Reader, "RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(key), []byte(password), x509.PEMCipherAES256,
-	)
+	block, err := x509.EncryptPEMBlock(rand.Reader, "RSA PRIVATE KEY", der, []byte(password), x509.PEMCipherAES256)
 	require.NoError(t, err)
 
 	return pem.EncodeToMemory(block)

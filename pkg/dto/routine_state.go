@@ -23,16 +23,24 @@ type RoutineState struct {
 	NextFull *time.Time `json:"next-full,omitempty"`
 	// NextIncremental: the time of the next scheduled incremental backup.
 	NextIncremental *time.Time `json:"next-incremental,omitempty"`
+	// LastFullJobs: the server jobs of the last finished full backup, one per namespace whose job
+	// reported its status, whether it succeeded or not. Reported only in the server backup mode.
+	// The list is kept in memory, so it is empty after a restart until a full backup finishes.
+	LastFullJobs []ServerBackupJob `json:"last-full-jobs,omitempty"`
+	// LastIncrementalJobs: the same for the last finished incremental backup.
+	LastIncrementalJobs []ServerBackupJob `json:"last-incremental-jobs,omitempty"`
 }
 
 func NewRoutineStateFromModel(m model.RoutineState) RoutineState {
 	return RoutineState{
-		Full:            NewRunningJobFromModel(m.Full),
-		Incremental:     NewRunningJobFromModel(m.Incremental),
-		LastFull:        m.LastRunTime.FullBackupTime(),
-		LastIncremental: m.LastRunTime.IncrementalBackupTime(),
-		NextFull:        m.NextRunTime.FullBackupTime(),
-		NextIncremental: m.NextRunTime.IncrementalBackupTime(),
+		Full:                NewRunningJobFromModel(m.Full),
+		Incremental:         NewRunningJobFromModel(m.Incremental),
+		LastFull:            m.LastRunTime.FullBackupTime(),
+		LastIncremental:     m.LastRunTime.IncrementalBackupTime(),
+		NextFull:            m.NextRunTime.FullBackupTime(),
+		NextIncremental:     m.NextRunTime.IncrementalBackupTime(),
+		LastFullJobs:        newServerBackupJobsFromModel(m.LastFullJobs),
+		LastIncrementalJobs: newServerBackupJobsFromModel(m.LastIncrementalJobs),
 	}
 }
 
@@ -40,8 +48,10 @@ func NewRoutineStateFromModel(m model.RoutineState) RoutineState {
 // @Description RunningJob tracks progress of currently running job.
 type RunningJob struct {
 	// The total number of records to be processed.
-	TotalRecords uint64 `json:"total-records" example:"100"`
-	// The number of records that have been successfully done.
+	// Zero for a server-side backup, whose progress the server reports only as a percentage.
+	TotalRecords uint64 `json:"total-records,omitempty" example:"100" extensions:"x-backup-mode=scan"`
+	// The number of records that have been successfully backed up so far.
+	// For a server-side backup, the count can exceed the number of distinct records.
 	DoneRecords uint64 `json:"done-records" example:"50"`
 	// The time when the operation started.
 	StartTime time.Time `json:"start-time" example:"2006-01-02T15:04:05Z07:00"`
@@ -57,9 +67,13 @@ type RunningJob struct {
 	// This value is not guaranteed to be accurate.
 	EstimatedEndTime *time.Time `json:"estimated-end-time,omitempty" example:"2006-01-02T15:04:05Z07:00"`
 	// Metrics provides real-time information about data flow performance.
+	// A server-side backup shows the rates the server last reported.
 	Metrics *Metrics `json:"metrics,omitempty"`
 	// Duration represents the elapsed time taken by the job in seconds.
 	Duration uint `yaml:"duration" json:"duration"`
+	// The server jobs of a running server-side backup, in the order of their namespaces: one per
+	// namespace whose job has reported its status, each as the server last reported it.
+	ServerJobs []ServerBackupJob `json:"server-jobs,omitempty" extensions:"x-backup-mode=server"`
 }
 
 func NewRunningJobFromModel(m *model.RunningJob) *RunningJob {
@@ -80,6 +94,7 @@ func (r *RunningJob) fromModel(m *model.RunningJob) {
 	r.PercentageDone = uint(m.Progress * 100)
 	r.EstimatedEndTime = m.EstimatedEndTime
 	r.Metrics = NewMetricsFromModel(m.Metrics)
+	r.ServerJobs = newServerBackupJobsFromModel(m.ServerJobs)
 	if r.FinishTime != nil {
 		r.Duration = uint(r.FinishTime.Sub(r.StartTime).Seconds())
 	} else {

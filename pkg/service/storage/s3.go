@@ -17,6 +17,7 @@ import (
 	"github.com/aerospike/backup-go"
 	"github.com/aerospike/backup-go/io/storage/aws/s3"
 	"github.com/aerospike/backup-go/io/storage/options"
+	backupretry "github.com/aerospike/backup-go/retry"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -56,7 +57,7 @@ func (a *S3StorageAccessor) createReader(
 	if err != nil {
 		return nil, err
 	}
-	opts = append(opts, options.WithRetryPolicy(&model.StorageRetryPolicy.RetryPolicy))
+	opts = append(opts, withReaderRetryPolicy(backupretry.S3))
 
 	return s3.NewReader(ctx, client, s3s.Bucket, opts...)
 }
@@ -288,4 +289,9 @@ func deleteS3ProbeObject(ctx context.Context, client *awsS3.Client, bucket strin
 			attr.Error(err),
 		)
 	}
+}
+
+// GetClient returns the cached S3 client for the given storage configuration.
+func (a *S3StorageAccessor) GetClient(ctx context.Context, s *model.S3Storage) (*awsS3.Client, error) {
+	return a.clientMap.Get(ctx, s)
 }

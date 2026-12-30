@@ -20,6 +20,15 @@ type EncryptionPolicy struct {
 	KeySecret Secret
 }
 
+// GetModeOrDefault returns the encryption mode, or EncryptionModeNone when no policy is set.
+func (p *EncryptionPolicy) GetModeOrDefault() EncryptionMode {
+	if p == nil {
+		return EncryptionModeNone
+	}
+
+	return p.Mode
+}
+
 // ToLibraryPolicy converts the policy into its backup-go representation.
 // A nil policy yields nil, which backup-go reads as "no encryption".
 func (p *EncryptionPolicy) ToLibraryPolicy() *backup.EncryptionPolicy {

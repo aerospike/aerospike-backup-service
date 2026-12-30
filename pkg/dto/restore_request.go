@@ -36,9 +36,9 @@ type RestoreTimestampRequest struct {
 	// Required epoch time (in millis) for recovery. The closest backup before the timestamp will be applied.
 	Time int64 `json:"time" format:"int64" example:"1739538000000" validate:"required" minimum:"1000000000000"`
 	// The backup routine name.
-	Routine string `json:"routine" example:"daily" validate:"required"`
+	Routine RoutineName `json:"routine" example:"daily" validate:"required"`
 	// Disable reverse order of incremental backups optimisation.
-	DisableReordering bool `json:"disable-reordering,omitempty" default:"false"`
+	DisableReordering bool `json:"disable-reordering,omitempty" default:"false" extensions:"x-backup-mode=scan"`
 }
 
 // Validate validates the restore operation request.
@@ -96,11 +96,10 @@ func (r *RestoreTimestampRequest) Validate() error {
 	if r.Time < 1_000_000_000_000 { // 13 digits for unix timestamp
 		return fmt.Errorf("%w: restore timestamp must be in milliseconds", errValidation)
 	}
-	if r.Routine == "" {
-		return errValidationEmptyField("routine")
-	}
 
-	return nil
+	// The routine names a folder under the storage path, and server restore sends that folder in
+	// info commands, so it must be a name a configured routine could have.
+	return r.Routine.Validate()
 }
 
 func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreTimestampRequest, error) {
@@ -113,7 +112,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 	// that does not resolve is a validation failure and not the model's not found: passing that
 	// error on would report a restore of a mistyped routine as a missing endpoint. The lookup only
 	// answers whether the routine is available to fall back on below.
-	routine, routineErr := config.Routine(r.Routine)
+	routine, routineErr := config.Routine(string(r.Routine))
 
 	var cluster *model.AerospikeCluster
 	if !r.DestinationClusterConfig.IsEmpty() {
@@ -123,7 +122,7 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 		}
 	} else {
 		if routineErr != nil {
-			return nil, errValidationNotFound("routine", r.Routine)
+			return nil, errValidationNotFound("routine", string(r.Routine))
 		}
 		cluster = routine.SourceCluster
 	}
@@ -136,9 +135,12 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 		}
 	} else {
 		if routineErr != nil {
-			return nil, errValidationNotFound("routine", r.Routine)
+			return nil, errValidationNotFound("routine", string(r.Routine))
 		}
 		storage = routine.Storage
+	}
+	if err := validateRestoreStorage(storage, config); err != nil {
+		return nil, err
 	}
 
 	if secretAgent == nil && routineErr == nil {
@@ -149,16 +151,33 @@ func (r *RestoreTimestampRequest) ToModel(config *model.Config) (*model.RestoreT
 	if err := validateEncryptionKeyAgent(policy.EncryptionPolicy, secretAgent); err != nil {
 		return nil, err
 	}
+	if err := validateRestorePolicy(policy, config); err != nil {
+		return nil, err
+	}
+	if err := r.validateDisableReordering(config); err != nil {
+		return nil, err
+	}
 
 	return &model.RestoreTimestampRequest{
 		DestinationCluster: *cluster,
 		Policy:             *policy,
 		SecretAgent:        secretAgent,
 		Time:               time.UnixMilli(r.Time),
-		RoutineName:        r.Routine,
+		RoutineName:        string(r.Routine),
 		Storage:            storage,
 		DisableReordering:  r.DisableReordering,
 	}, nil
+}
+
+// validateDisableReordering rejects disable-reordering in the server backup mode: the server
+// applies a chain in its own order.
+func (r *RestoreTimestampRequest) validateDisableReordering(config *model.Config) error {
+	if !config.IsServerBackupMode() {
+		return nil
+	}
+
+	return rejectOptions("restore request", unsupportedInServerMode,
+		option{"disable-reordering", r.DisableReordering})
 }
 
 func (r *RestoreRequest) ToModel(config *model.Config) (*model.RestoreRequest, error) {
@@ -171,6 +190,12 @@ func (r *RestoreRequest) ToModel(config *model.Config) (*model.RestoreRequest, e
 	if err != nil {
 		return nil, fmt.Errorf("invalid storage: %w", err)
 	}
+	if err := validateRestoreStorage(storage, config); err != nil {
+		return nil, err
+	}
+	if err := validateBackupKey(string(r.BackupDataPath), config); err != nil {
+		return nil, err
+	}
 
 	secretAgent, err := r.SecretAgentConfig.ToModel(config)
 	if err != nil {
@@ -179,6 +204,9 @@ func (r *RestoreRequest) ToModel(config *model.Config) (*model.RestoreRequest, e
 
 	policy := r.Policy.ToModel()
 	if err := validateEncryptionKeyAgent(policy.EncryptionPolicy, secretAgent); err != nil {
+		return nil, err
+	}
+	if err := validateRestorePolicy(policy, config); err != nil {
 		return nil, err
 	}
 

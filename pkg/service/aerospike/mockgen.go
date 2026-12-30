@@ -58,18 +58,33 @@ func (mr *MockClientManagerMockRecorder) Close(arg0 any) *gomock.Call {
 }
 
 // GetClient mocks base method.
-func (m *MockClientManager) GetClient(ctx context.Context, cluster *model.AerospikeCluster, localLimiter syncutil.Limiter, logger *slog.Logger) (Client, error) {
+func (m *MockClientManager) GetClient(ctx context.Context, cluster *model.AerospikeCluster, logger *slog.Logger) (Client, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetClient", ctx, cluster, localLimiter, logger)
+	ret := m.ctrl.Call(m, "GetClient", ctx, cluster, logger)
 	ret0, _ := ret[0].(Client)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetClient indicates an expected call of GetClient.
-func (mr *MockClientManagerMockRecorder) GetClient(ctx, cluster, localLimiter, logger any) *gomock.Call {
+func (mr *MockClientManagerMockRecorder) GetClient(ctx, cluster, logger any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetClient", reflect.TypeOf((*MockClientManager)(nil).GetClient), ctx, cluster, localLimiter, logger)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetClient", reflect.TypeOf((*MockClientManager)(nil).GetClient), ctx, cluster, logger)
+}
+
+// GetScanClient mocks base method.
+func (m *MockClientManager) GetScanClient(ctx context.Context, cluster *model.AerospikeCluster, scanLimiter syncutil.Limiter, logger *slog.Logger) (Client, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetScanClient", ctx, cluster, scanLimiter, logger)
+	ret0, _ := ret[0].(Client)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetScanClient indicates an expected call of GetScanClient.
+func (mr *MockClientManagerMockRecorder) GetScanClient(ctx, cluster, scanLimiter, logger any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScanClient", reflect.TypeOf((*MockClientManager)(nil).GetScanClient), ctx, cluster, scanLimiter, logger)
 }
 
 // MockNamespaceResolver is a mock of NamespaceResolver interface.

@@ -4,10 +4,12 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
@@ -90,6 +92,8 @@ func (s *Suite) restoreByTimestamp(e *env, timestamp time.Time) dto.RestoreJobSt
 // listed does.
 func (s *Suite) triggerBackup(e *env, backupType model.BackupType) {
 	e.newestBeforeTrigger[backupType] = s.newestBackupCreated(e, backupType)
+	e.successesBeforeTrigger[backupType] = s.metricBackupSuccessEventCount(e, backupType)
+	e.failuresBeforeTrigger[backupType] = int(s.metricBackupEventCount(e, backupType, outcomeFailure))
 
 	status, body := s.do(e, http.MethodPost, e.backupsURL(backupType), nil)
 	s.Require().Equal(http.StatusAccepted, status, "trigger %s backup: %s", backupType, body)
@@ -109,11 +113,13 @@ func (s *Suite) getBackups(e *env, backupType model.BackupType) []dto.BackupDeta
 // listed at the last trigger appears, and returns it.
 func (s *Suite) waitForNewBackup(e *env, backupType model.BackupType) dto.BackupDetails {
 	after := e.newestBeforeTrigger[backupType]
+	previousFailures := e.failuresBeforeTrigger[backupType]
 
 	var newest dto.BackupDetails
 
 	ok := s.eventually(backupTimeout, pollInterval, func() bool {
-		s.Require().Zero(s.metricBackupEventCount(e, backupType, outcomeFailure), "%s backup failed", backupType)
+		s.Require().Equal(previousFailures, int(s.metricBackupEventCount(e, backupType, outcomeFailure)),
+			"%s backup failed", backupType)
 
 		backups := s.getBackups(e, backupType)
 		if len(backups) == 0 {
@@ -143,6 +149,17 @@ func (s *Suite) newestBackupCreated(e *env, backupType model.BackupType) time.Ti
 
 // restore posts request to url and waits for the job it starts to succeed.
 func (s *Suite) restore(e *env, url string, request any) dto.RestoreJobStatus {
+	return s.restoreWithin(e, url, request, backupTimeout)
+}
+
+// restoreWithin is restore for a job that may take up to timeout.
+func (s *Suite) restoreWithin(e *env, url string, request any, timeout time.Duration) dto.RestoreJobStatus {
+	return s.waitForRestore(e, s.startRestore(e, url, request), timeout)
+}
+
+// startRestore posts request to the restore endpoint url and returns the id of the job it starts.
+// A job still running when the test ends is canceled, so it does not run into the next test.
+func (s *Suite) startRestore(e *env, url string, request any) int64 {
 	requestBody, err := decoder.Marshal(request, decoder.JSON, false)
 	s.Require().NoError(err)
 
@@ -152,24 +169,89 @@ func (s *Suite) restore(e *env, url string, request any) dto.RestoreJobStatus {
 	jobID, err := strconv.ParseInt(string(body), 10, 64)
 	s.Require().NoError(err)
 
-	return s.waitForRestore(e, jobID)
+	t := s.T()
+	t.Cleanup(func() { cancelRestore(t, e, jobID) })
+
+	return jobID
 }
 
-// waitForRestore polls the job until it stops running, and fails unless it succeeded.
-func (s *Suite) waitForRestore(e *env, jobID int64) dto.RestoreJobStatus {
+// cancelRestore cancels the restore job and waits up to serverJobTimeout for it to end. Canceling a
+// job that already ended does nothing. It runs after the test, whose context is already canceled.
+func cancelRestore(t *testing.T, e *env, jobID int64) {
+	t.Helper()
+
+	ctx := context.WithoutCancel(t.Context())
+	send := func(method, url string) []byte {
+		req, err := http.NewRequestWithContext(ctx, method, url, nil)
+		if err != nil {
+			t.Errorf("restore job %d: %v", jobID, err)
+			return nil
+		}
+		resp, err := e.client.Do(req)
+		if err != nil {
+			t.Errorf("restore job %d: %v", jobID, err)
+			return nil
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+
+		return body
+	}
+
+	send(http.MethodPost, fmt.Sprintf("%s/v1/restore/cancel/%d", e.baseURL, jobID))
+	statusURL := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
+	deadline := time.After(serverJobTimeout)
+	for {
+		var job dto.RestoreJobStatus
+		if decoder.Deserialize(&job, bytes.NewReader(send(http.MethodGet, statusURL)), decoder.JSON) == nil &&
+			job.Status != dto.RestoreRunning {
+			return
+		}
+
+		select {
+		case <-deadline:
+			t.Errorf("restore job %d was still running %s after it was canceled", jobID, serverJobTimeout)
+			return
+		case <-time.After(pollInterval):
+		}
+	}
+}
+
+// waitForRestore polls the job for up to timeout until it stops running, and fails unless it succeeded.
+func (s *Suite) waitForRestore(e *env, jobID int64, timeout time.Duration) dto.RestoreJobStatus {
+	job := s.waitForRestoreEnd(e, jobID, timeout)
+	s.Require().Equal(dto.RestoreSuccess, job.Status, "restore job failed with error: %s", job.Error)
+	s.Equal(uint(100), job.CurrentRestore.PercentageDone, "a restore that succeeded is not 100%% done")
+
+	return job
+}
+
+// waitForRestoreEnd polls the job for up to timeout until it stops running, whatever its outcome.
+// While the job runs its progress must not fall, and stays capped at 99%.
+func (s *Suite) waitForRestoreEnd(e *env, jobID int64, timeout time.Duration) dto.RestoreJobStatus {
 	url := fmt.Sprintf("%s/v1/restore/status/%d", e.baseURL, jobID)
 
-	var job dto.RestoreJobStatus
+	var (
+		job        dto.RestoreJobStatus
+		percentage uint
+	)
 
-	ok := s.eventually(backupTimeout, pollInterval, func() bool {
+	ok := s.eventually(timeout, pollInterval, func() bool {
 		status, body := s.do(e, http.MethodGet, url, nil)
 		s.Require().Equal(http.StatusOK, status, "restore status: %s", body)
 		s.Require().NoError(decoder.Deserialize(&job, bytes.NewReader(body), decoder.JSON))
 
-		return job.Status != dto.RestoreRunning
+		if job.Status != dto.RestoreRunning {
+			return true
+		}
+
+		s.GreaterOrEqual(job.CurrentRestore.PercentageDone, percentage, "restore progress fell")
+		s.LessOrEqual(job.CurrentRestore.PercentageDone, uint(99), "restore progress passed the cap")
+		percentage = job.CurrentRestore.PercentageDone
+
+		return false
 	})
-	s.Require().True(ok, "restore job %d was still running after %s", jobID, backupTimeout)
-	s.Require().Equal(dto.RestoreSuccess, job.Status, "restore job failed with error: %s", job.Error)
+	s.Require().True(ok, "restore job %d was still running after %s", jobID, timeout)
 
 	return job
 }

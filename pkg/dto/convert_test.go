@@ -138,7 +138,7 @@ var originalConfig = &Config{
 		},
 	},
 	BackupPolicies: map[string]*BackupPolicy{"policy1": {}},
-	BackupRoutines: map[string]*BackupRoutine{"routine1": {
+	BackupRoutines: map[RoutineName]*BackupRoutine{"routine1": {
 		BackupPolicy:  "policy1",
 		SourceCluster: "cluster1",
 		Storage:       "aws 1",

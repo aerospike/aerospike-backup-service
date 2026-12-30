@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/dto"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 )
 
 // RestoreFullHandler
@@ -101,11 +99,7 @@ func (s *Service) RestoreStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 	status, err := s.restoreManager.JobStatus(jobID)
 	if err != nil {
-		if _, ok := errors.AsType[*service.JobNotFoundError](err); ok {
-			httpError(w, model.NotFound("job", jobID))
-		} else {
-			httpError(w, err)
-		}
+		httpError(w, err)
 		return
 	}
 
@@ -114,9 +108,6 @@ func (s *Service) RestoreStatusHandler(w http.ResponseWriter, r *http.Request) {
 
 func extractJobID(r *http.Request) (model.RestoreJobID, error) {
 	jobIDParam := r.PathValue("jobId")
-	if jobIDParam == "" {
-		return 0, errors.New("jobId required")
-	}
 	jobID, err := strconv.ParseInt(jobIDParam, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("invalid jobId %q", jobIDParam)
@@ -213,11 +204,7 @@ func (s *Service) CancelRestoreHandler(w http.ResponseWriter, r *http.Request) {
 
 	err = s.restoreManager.CancelRestore(jobID)
 	if err != nil {
-		if _, ok := errors.AsType[*service.JobNotFoundError](err); ok {
-			httpError(w, model.NotFound("job", jobID))
-		} else {
-			httpError(w, fmt.Errorf("failed to cancel restore: %w", err))
-		}
+		httpError(w, err)
 		return
 	}
 

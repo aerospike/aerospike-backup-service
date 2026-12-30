@@ -16,7 +16,8 @@ type RestoreJobStatus struct {
 	// The number of records dropped because they were expired.
 	ExpiredRecords uint64 `yaml:"expired-records" json:"expired-records" format:"int64" example:"2"`
 	// The number of records dropped because they didn't contain any of the
-	// selected bins or didn't belong to any of the selected sets.
+	// selected bins, didn't belong to any of the selected sets or didn't match the filter
+	// expression.
 	SkippedRecords uint64 `yaml:"skipped-records" json:"skipped-records" format:"int64" example:"4"`
 	// The number of records ignored because of a record-level permanent error while restoring.
 	IgnoredRecords uint64 `yaml:"ignored-records" json:"ignored-records" format:"int64" example:"12"`
@@ -48,28 +49,24 @@ type RestoreJobStatus struct {
 }
 
 func NewResultFromModel(m *model.RestoreJobStatus) *RestoreJobStatus {
-	if m == nil {
-		return nil
-	}
-
 	r := &RestoreJobStatus{}
 	r.fromModel(m)
 	return r
 }
 
 func (r *RestoreJobStatus) fromModel(m *model.RestoreJobStatus) {
-	r.ReadRecords = m.Counters.GetReadRecords()
-	r.TotalBytes = m.Counters.GetTotalBytesRead()
-	r.ExpiredRecords = m.Counters.GetRecordsExpired()
-	r.SkippedRecords = m.Counters.GetRecordsSkipped()
-	r.IgnoredRecords = m.Counters.GetRecordsIgnored()
-	r.InsertedRecords = m.Counters.GetRecordsInserted()
-	r.ExistedRecords = m.Counters.GetRecordsExisted()
-	r.FresherRecords = m.Counters.GetRecordsFresher()
-	r.IndexCount = uint64(m.Counters.GetSIndexes())
-	r.UDFCount = uint64(m.Counters.GetUDFs())
+	r.ReadRecords = m.Counters.ReadRecords
+	r.TotalBytes = m.Counters.TotalBytesRead
+	r.ExpiredRecords = m.Counters.ExpiredRecords
+	r.SkippedRecords = m.Counters.SkippedRecords
+	r.IgnoredRecords = m.Counters.IgnoredRecords
+	r.InsertedRecords = m.Counters.InsertedRecords
+	r.ExistedRecords = m.Counters.ExistedRecords
+	r.FresherRecords = m.Counters.FresherRecords
+	r.IndexCount = m.Counters.SecondaryIndexes
+	r.UDFCount = m.Counters.UDFs
 	r.Status = NewJobStatusFromModel(m.Status)
-	r.ErrorsInDoubt = m.Counters.GetErrorsInDoubt()
+	r.ErrorsInDoubt = m.Counters.ErrorsInDoubt
 
 	if m.Error != nil {
 		r.Error = m.Error.Error()

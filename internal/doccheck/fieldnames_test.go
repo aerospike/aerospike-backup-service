@@ -30,6 +30,9 @@ var nonFieldTokens = map[string]bool{
 	"database-helm-prod-public-local": true,
 	"abs-aerospike-backup-service":    true,
 	"config-injector":                 true,
+	// Aerospike server settings, named in the use-services-alternate migration note.
+	"alternate-access-address":     true,
+	"tls-alternate-access-address": true,
 }
 
 // helmDocFiles are the Helm chart documents, checked alongside docFiles. The

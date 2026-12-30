@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
@@ -13,11 +14,24 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// markScanDone completes a history scan with the production beginScan/endScan
-// handshake so getState does not block. Tests that do not exercise storage
-// scans call this instead of SynchroniseBackupHistory.
+// markScanDone completes a history scan with the production startScan handshake so getState
+// does not block. Tests that do not exercise storage scans call this instead of
+// SynchroniseBackupHistory.
 func (t *routineTracker) markScanDone() {
-	t.endScan(t.beginScan())
+	_, done := t.startScan(context.Background())
+	done()
+}
+
+// newScanBackupHandler returns a mock handler of a scan backup that has started and estimated
+// totalRecords, none of them read yet. Tests add the expectations they exercise.
+func newScanBackupHandler(ctrl *gomock.Controller, totalRecords uint64) *MockRoutineBackupHandler {
+	h := NewMockRoutineBackupHandler(ctrl)
+	h.EXPECT().Status().Return(&model.BackupRun{
+		StartTime: time.Now(),
+		Scan:      &model.ScanProgress{TotalRecords: totalRecords, Metrics: &models.Metrics{}},
+	}).AnyTimes()
+
+	return h
 }
 
 func TestNewRoutineTracker(t *testing.T) {
@@ -36,26 +50,29 @@ func TestNewRoutineTracker(t *testing.T) {
 
 func TestGetState_BlockingAndTimeout(t *testing.T) {
 	t.Parallel()
-	tracker := newRoutineTracker()
 
-	// Test timeout
-	snapshot, err := tracker.getState(10 * time.Millisecond)
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-	assert.Nil(t, snapshot)
+	// The clock is fake, so the wait is exactly as long as the scan takes.
+	synctest.Test(t, func(t *testing.T) {
+		tracker := newRoutineTracker()
 
-	// Test blocking and unblocking
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		tracker.markScanDone()
-	}()
+		// Test timeout
+		snapshot, err := tracker.getState(10 * time.Millisecond)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Nil(t, snapshot)
 
-	start := time.Now()
-	snapshot, err = tracker.getState(100 * time.Millisecond)
-	duration := time.Since(start)
+		// Test blocking and unblocking
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			tracker.markScanDone()
+		}()
 
-	require.NoError(t, err)
-	assert.NotNil(t, snapshot)
-	assert.GreaterOrEqual(t, duration, 50*time.Millisecond)
+		start := time.Now()
+		snapshot, err = tracker.getState(100 * time.Millisecond)
+
+		require.NoError(t, err)
+		assert.NotNil(t, snapshot)
+		assert.Equal(t, 50*time.Millisecond, time.Since(start))
+	})
 }
 
 func TestRegisterAndGetState(t *testing.T) {
@@ -66,18 +83,10 @@ func TestRegisterAndGetState(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
 	// mock full handler
-	fullBackupStats := models.NewBackupStats()
-	fullBackupStats.TotalRecords.Store(100)
-	fullHandler := NewMockCancelableBackupHandler(ctrl)
-	fullHandler.EXPECT().GetStats().Return(fullBackupStats).AnyTimes()
-	fullHandler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	fullHandler := newScanBackupHandler(ctrl, 100)
 
 	// mock incremental handler
-	incrBackupStats := models.NewBackupStats()
-	incrBackupStats.TotalRecords.Store(50)
-	incrHandler := NewMockCancelableBackupHandler(ctrl)
-	incrHandler.EXPECT().GetStats().Return(incrBackupStats).AnyTimes()
-	incrHandler.EXPECT().GetMetrics().Return(&models.Metrics{}).AnyTimes()
+	incrHandler := newScanBackupHandler(ctrl, 50)
 
 	tracker.register(model.BackupTypeFull, fullHandler)
 	tracker.register(model.BackupTypeIncremental, incrHandler)
@@ -96,7 +105,8 @@ func TestClearBackup(t *testing.T) {
 	tracker.markScanDone()
 
 	ctrl := gomock.NewController(t)
-	handler := NewMockCancelableBackupHandler(ctrl)
+	handler := NewMockRoutineBackupHandler(ctrl)
+	handler.EXPECT().Status().Return(nil).AnyTimes() // finished: nothing runs
 	tracker.register(model.BackupTypeFull, handler)
 
 	tracker.clearBackup(model.BackupTypeFull)
@@ -119,7 +129,8 @@ func TestClearFailedBackup(t *testing.T) {
 	tracker.markScanDone()
 
 	ctrl := gomock.NewController(t)
-	handler := NewMockCancelableBackupHandler(ctrl)
+	handler := NewMockRoutineBackupHandler(ctrl)
+	handler.EXPECT().Status().Return(nil).AnyTimes() // finished: nothing runs
 	tracker.register(model.BackupTypeFull, handler)
 
 	// clear a failed backup
@@ -131,62 +142,92 @@ func TestClearFailedBackup(t *testing.T) {
 	assert.Nil(t, snapshot.lastRun.FullBackupTime()) // lastRun should not be updated
 }
 
+func TestClearBackup_KeepsServerJobs(t *testing.T) {
+	t.Parallel()
+	tracker := newRoutineTracker()
+	tracker.markScanDone()
+
+	ctrl := gomock.NewController(t)
+	jobs := []model.ServerBackupJob{{JobID: "job", Namespace: "test", State: "FAILED", ErrorReason: "s3 PUT 403"}}
+	finished := NewMockRoutineBackupHandler(ctrl)
+	finished.EXPECT().Status().Return(&model.BackupRun{Server: &model.ServerProgress{Jobs: jobs}})
+	tracker.register(model.BackupTypeFull, finished)
+	tracker.clearBackup(model.BackupTypeFull)
+
+	// The next full backup is running: the last finished one stays reported.
+	tracker.register(model.BackupTypeFull, newScanBackupHandler(ctrl, 100))
+
+	snapshot, err := tracker.getState(1 * time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, jobs, snapshot.lastFullJobs)
+	assert.Empty(t, snapshot.lastIncrJobs)
+}
+
+// TestClearBackup_NotStarted clears a backup that failed before a handler was registered.
+func TestClearBackup_NotStarted(t *testing.T) {
+	t.Parallel()
+	tracker := newRoutineTracker()
+	tracker.markScanDone()
+
+	tracker.clearBackup(model.BackupTypeFull)
+
+	snapshot, err := tracker.getState(1 * time.Second)
+	require.NoError(t, err)
+	assert.Nil(t, snapshot.full)
+	assert.Empty(t, snapshot.lastFullJobs)
+}
+
+func TestClearBackup_ScanBackupHasNoServerJobs(t *testing.T) {
+	t.Parallel()
+	tracker := newRoutineTracker()
+	tracker.markScanDone()
+
+	tracker.register(model.BackupTypeFull, newScanBackupHandler(gomock.NewController(t), 100))
+	tracker.clearBackup(model.BackupTypeFull)
+
+	snapshot, err := tracker.getState(1 * time.Second)
+	require.NoError(t, err)
+	assert.Empty(t, snapshot.lastFullJobs)
+}
+
 func TestSetLastRun(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 	tracker.markScanDone()
 
 	backupTime := model.NewFullBackupTime(time.Now())
-	tracker.setLastRun(backupTime)
+	require.True(t, tracker.setLastRun(t.Context(), backupTime))
 
 	snapshot, err := tracker.getState(1 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, backupTime, snapshot.lastRun)
 }
 
-func TestScanCancellation(t *testing.T) {
+func TestStartScan_CancelsPreviousScan(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 
-	cancel1Called := false
-	cancel1 := func() {
-		cancel1Called = true
-	}
+	ctx1, done1 := tracker.startScan(t.Context())
+	defer done1()
+	ctx2, done2 := tracker.startScan(t.Context())
+	defer done2()
 
-	cancel2Called := false
-	cancel2 := func() {
-		cancel2Called = true
-	}
-
-	// set the first cancel func
-	tracker.setScanCancel(cancel1)
-
-	// set the second, which should trigger the first
-	tracker.setScanCancel(cancel2)
-	assert.True(t, cancel1Called)
-	assert.False(t, cancel2Called)
-
-	// now explicitly cancel the second
-	tracker.cancelScan()
-	assert.True(t, cancel2Called)
-
-	// check that calling cancelScan again does nothing
-	cancel2Called = false
-	tracker.cancelScan()
-	assert.False(t, cancel2Called)
+	require.ErrorIs(t, ctx1.Err(), context.Canceled)
+	require.NoError(t, ctx2.Err())
 }
 
 func TestSetLastRun_KeepsScanCancel(t *testing.T) {
 	t.Parallel()
 	tracker := newRoutineTracker()
 
-	cancelCalled := false
-	tracker.setScanCancel(func() { cancelCalled = true })
+	ctx1, done1 := tracker.startScan(t.Context())
+	defer done1()
 
 	// An older scan storing its result must not take the newer scan's handle with it.
-	tracker.setLastRun(model.NewNoBackupTime())
-	tracker.cancelScan()
-	assert.True(t, cancelCalled)
+	tracker.setLastRun(ctx1, model.NewNoBackupTime())
+	_, done2 := tracker.startScan(t.Context())
+	defer done2()
+	require.ErrorIs(t, ctx1.Err(), context.Canceled)
 }
 
 func TestFinishScan_Idempotency(t *testing.T) {
@@ -204,23 +245,22 @@ func TestFinishScan_Idempotency(t *testing.T) {
 }
 
 // A double close panics inside the goroutine, which crashes the test binary.
-func TestBeginEndScan_ConcurrentNoDoubleClose(t *testing.T) {
+func TestStartScan_ConcurrentNoDoubleClose(t *testing.T) {
 	for range 2000 {
 		tracker := newRoutineTracker()
 
-		// Scan 1 has begun; its endScan is still pending.
-		ch1 := tracker.beginScan()
+		// Scan 1 has started; its done is still pending.
+		_, done1 := tracker.startScan(t.Context())
 
 		var wg sync.WaitGroup
 
 		// Scan 1 finishing
-		wg.Go(func() {
-			tracker.endScan(ch1)
-		})
+		wg.Go(done1)
 
-		// Scan 2 starting: beginScan closes tracker.scanDone, which is still ch1.
+		// Scan 2 starting: startScan closes tracker.scanDone, which is still scan 1's channel.
 		wg.Go(func() {
-			tracker.endScan(tracker.beginScan())
+			_, done2 := tracker.startScan(t.Context())
+			done2()
 		})
 
 		wg.Wait()

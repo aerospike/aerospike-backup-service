@@ -16,10 +16,12 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/aerospike"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/backupexecutor"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/prometheus"
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/restoreexecutor"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/scanbackup"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/scanbackup/backupexecutor"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/scanbackup/restoreexecutor"
 	secrets "github.com/aerospike/aerospike-backup-service/v3/pkg/service/secret"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/serverbackup"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/service/storage"
 	u "github.com/aerospike/aerospike-backup-service/v3/pkg/util/collections"
 	"github.com/reugn/go-quartz/quartz"
@@ -35,15 +37,7 @@ type Components struct {
 	TLSProvider      servertls.TLSProvider
 
 	registry      service.BackupStateRegistry
-	restoreJobs   component
 	configApplier service.ConfigApplier
-}
-
-// component is anything whose work outlives a single request: it takes the run context
-// from Components.Start and ends when that context is canceled.
-// Start should be called exactly once, by Components.Start.
-type component interface {
-	Start(ctx context.Context)
 }
 
 // Run starts every component and serves until ctx is canceled or a listener stops. It
@@ -61,7 +55,6 @@ func (c *Components) Run(ctx context.Context) error {
 // context that built the graph. It is called exactly once.
 func (c *Components) Start(ctx context.Context) {
 	c.registry.Start(ctx)
-	c.restoreJobs.Start(ctx)
 	c.Scheduler.Start(ctx)
 	c.MetricsCollector.Start(ctx, prometheus.CollectInterval)
 	c.TLSProvider.Start(ctx)
@@ -89,7 +82,8 @@ func InitComponents(
 ) (*Components, error) {
 	resolver := secrets.NewResolver()
 	tlsProber := servertls.NewProber(secrets.NewClusterTLSResolver(resolver))
-	operations := newStorageOperations(resolver)
+	s3Accessor := storage.NewS3StorageAccessor(resolver)
+	operations := newStorageOperations(resolver, s3Accessor)
 	clientManager, nsValidator := newAerospikeLayer(resolver)
 
 	config, configurationManager, err := configuration.Load(ctx, configFile, remote, operations, tlsProber)
@@ -107,60 +101,35 @@ func InitComponents(
 		return nil, fmt.Errorf("failed to create scheduler: %w", err)
 	}
 
-	pathService := service.NewPathService(config.ServiceConfig.GetBackupCommonOrDefault().TimestampFormat)
-	catalog := service.NewBackupCatalog(pathService, operations)
-	history := service.NewHistoryManager(catalog)
-	registry := service.NewBackupStateRegistry(history, config)
-	var routineStorage u.LockMap
-	retentionManager := service.NewBackupRetentionManager(catalog, &routineStorage)
-	clusterConfigWriter := service.NewClusterConfigWriter(
-		pathService,
-		operations,
-		aerospike.NewClusterConfigSource(clientManager),
-	)
-	completionHandler := service.NewBackupCompletionHandler(registry, retentionManager, clusterConfigWriter)
-	backupExecutor := backupexecutor.NewBackupExecutor(clientManager, operations)
-	startController := service.NewStartController(registry, service.NewStartDecider())
-	namespaceRunner := service.NewNamespaceBackupRunner(backupExecutor, catalog, pathService)
-	namespaceResolver := aerospike.NewNamespaceResolver(clientManager)
-	routineBackupRunner := service.NewRoutineBackupRunner(
-		namespaceRunner,
-		namespaceResolver,
-	)
+	// components that are specific to mode - server/scan backup
+	restoreJobs := service.NewRestoreJobsHolder()
+	components := newComponentsForMode(config, operations, s3Accessor, clientManager, restoreJobs)
 
+	completionHandler := service.NewBackupCompletionHandler(
+		components.registry,
+		components.retentionManager,
+		components.clusterConfigWriter,
+	)
 	backupOrchestrator := service.NewBackupOrchestrator(
-		registry,
+		components.registry,
 		completionHandler,
 		service.NewBackupReporter(),
-		startController,
-		routineBackupRunner,
+		components.startController,
+		components.routineRunner,
 	)
 	backupScheduler := service.NewBackupScheduler(scheduler, backupOrchestrator)
-	configApplier := service.NewConfigApplier(backupScheduler, registry, nsValidator, config)
+	configApplier := service.NewConfigApplier(backupScheduler, components.registry, nsValidator, config)
 
-	restoreJobs := service.NewRestoreJobsHolder()
-	restoreValidator := service.NewRestoreValidator(startController, config)
+	metricsCollector := prometheus.NewMetricsCollector(components.registry.GetRunningState, restoreJobs.StatusCounts)
 
-	restoreMgr := service.NewRestoreManager(
-		restoreexecutor.NewRestoreExecutor(operations),
-		clientManager,
-		restoreJobs,
-		catalog,
-		&routineStorage,
-		restoreValidator,
-	)
-
-	metricsCollector := prometheus.NewMetricsCollector(registry.GetRunningState, restoreJobs.StatusCounts)
-
-	configRetriever := service.NewConfigRetriever(catalog, pathService, operations)
 	srv := handlers.NewService(
 		config,
 		configApplier,
 		backupScheduler,
-		restoreMgr,
-		configRetriever,
-		catalog,
-		registry,
+		components.restoreManager,
+		components.configRetriever,
+		components.backupReader,
+		components.registry,
 		configurationManager,
 		tlsProber,
 	)
@@ -187,8 +156,7 @@ func InitComponents(
 		Servers:          servers,
 		MetricsCollector: metricsCollector,
 		TLSProvider:      tlsProvider,
-		registry:         registry,
-		restoreJobs:      restoreJobs,
+		registry:         components.registry,
 		configApplier:    configApplier,
 	}, nil
 }
@@ -212,13 +180,122 @@ func newServerHTTPS(
 	return server.NewServerHTTPS(configHTTPS, srv, tlsConfig), tlsProvider, nil
 }
 
-func newStorageOperations(resolver secrets.Resolver) storage.Operations {
+func newStorageOperations(resolver secrets.Resolver, s3Accessor storage.Accessor) storage.Operations {
 	return storage.NewOperations(
-		storage.NewS3StorageAccessor(resolver),
+		s3Accessor,
 		storage.NewGcpStorageAccessor(resolver),
 		storage.NewAzureStorageAccessor(resolver),
 		storage.NewLocalStorageAccessor(),
 	)
+}
+
+// backupMode is the part of the object graph that depends on the configured backup mode.
+// Each mode wires its own implementations behind the same interfaces, so no component
+// checks the mode itself.
+type backupMode struct {
+	backupReader        service.BackupReader
+	registry            service.BackupStateRegistry
+	startController     service.StartController
+	retentionManager    service.BackupRetentionManager
+	clusterConfigWriter service.ClusterConfigWriter
+	routineRunner       service.RoutineBackupRunner
+	restoreManager      service.RestoreManager
+	configRetriever     service.ConfigRetriever
+}
+
+func newComponentsForMode(
+	config *model.Config,
+	operations storage.Operations,
+	s3Clients serverbackup.S3ClientProvider,
+	clientManager aerospike.ClientManager,
+	restoreJobs *service.RestoreJobsHolder,
+) backupMode {
+	if config.IsServerBackupMode() {
+		return newServerBackupMode(config, operations, s3Clients, clientManager, restoreJobs)
+	}
+
+	return newScanBackupMode(config, operations, clientManager, restoreJobs)
+}
+
+// newScanBackupMode wires backups that the service scans from the cluster and writes itself.
+func newScanBackupMode(
+	config *model.Config,
+	operations storage.Operations,
+	clientManager aerospike.ClientManager,
+	restoreJobs *service.RestoreJobsHolder,
+) backupMode {
+	// routineStorage keeps retention from deleting the backups of a routine while a restore reads them.
+	var routineStorage u.LockMap
+
+	pathService := scanbackup.NewPathService(config.ServiceConfig.GetBackupCommonOrDefault().TimestampFormat)
+	catalog := scanbackup.NewBackupCatalog(pathService, operations)
+	registry := service.NewBackupStateRegistry(service.NewHistoryManager(catalog), config)
+	namespaceRunner := scanbackup.NewNamespaceBackupRunner(
+		backupexecutor.NewBackupExecutor(clientManager, operations),
+		catalog,
+		pathService,
+	)
+
+	startController := service.NewStartController(registry, service.NewStartDecider())
+
+	return backupMode{
+		backupReader:     catalog,
+		registry:         registry,
+		startController:  startController,
+		retentionManager: scanbackup.NewBackupRetentionManager(catalog, &routineStorage),
+		clusterConfigWriter: scanbackup.NewClusterConfigWriter(
+			pathService,
+			operations,
+			aerospike.NewClusterConfigSource(clientManager),
+		),
+		routineRunner: scanbackup.NewRoutineBackupRunner(namespaceRunner, aerospike.NewNamespaceResolver(clientManager)),
+		restoreManager: scanbackup.NewRestoreManager(
+			restoreexecutor.NewRestoreExecutor(operations),
+			clientManager,
+			restoreJobs,
+			catalog,
+			&routineStorage,
+			scanbackup.NewRestoreValidator(startController, config),
+		),
+		configRetriever: scanbackup.NewConfigRetriever(catalog, pathService, operations),
+	}
+}
+
+// newServerBackupMode wires backups that the Aerospike server writes to S3 itself.
+func newServerBackupMode(
+	config *model.Config,
+	operations storage.Operations,
+	s3Clients serverbackup.S3ClientProvider,
+	clientManager aerospike.ClientManager,
+	restoreJobs *service.RestoreJobsHolder,
+) backupMode {
+	// routineStorage keeps retention from deleting the backups of a routine while a restore or a
+	// configuration retrieval reads them.
+	var routineStorage u.LockMap
+
+	catalog := serverbackup.NewCatalog(s3Clients, operations)
+	registry := service.NewBackupStateRegistry(service.NewHistoryManager(catalog), config)
+
+	return backupMode{
+		backupReader:        catalog,
+		registry:            registry,
+		startController:     service.NewStartController(registry, service.NewStartDecider()),
+		retentionManager:    serverbackup.NewRetentionManager(catalog, &routineStorage),
+		clusterConfigWriter: serverbackup.NewClusterConfigWriter(),
+		routineRunner: serverbackup.NewRoutineRunner(
+			clientManager,
+			aerospike.NewNamespaceResolver(clientManager),
+			catalog,
+		),
+		restoreManager: serverbackup.NewRestoreManager(
+			clientManager,
+			restoreJobs,
+			catalog,
+			&routineStorage,
+			serverbackup.NewRestoreValidator(),
+		),
+		configRetriever: serverbackup.NewConfigRetriever(catalog, operations, &routineStorage),
+	}
 }
 
 func newAerospikeLayer(resolver secrets.Resolver) (aerospike.ClientManager, aerospike.NamespaceValidator) {

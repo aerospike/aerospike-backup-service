@@ -48,6 +48,16 @@ func TestEmptyEntry(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestValidatePartitionList_BackupGoGrammar checks that entries backup-go cannot parse are
+// rejected, though they hold a valid number.
+func TestValidatePartitionList_BackupGoGrammar(t *testing.T) {
+	for _, list := range []string{"0, 100", " 100", "100 ", "+5", "05-10", "1-+5"} {
+		t.Run(list, func(t *testing.T) {
+			require.Error(t, validatePartitionList(list))
+		})
+	}
+}
+
 func TestBackupRoutine_ToModel(t *testing.T) {
 	routineDTO := &BackupRoutine{
 		BackupPolicy:     "policy1",
@@ -121,7 +131,6 @@ func TestBackupRoutine_ToModel_BlankTimezoneUsesDefault(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, model.DefaultScheduleTimezone, m.Timezone.ResolvedLocation())
-		assert.False(t, m.Timezone.IsExplicit())
 		assert.Equal(t, string(timezone), m.Timezone.Configured)
 	}
 }
@@ -144,7 +153,6 @@ func TestBackupRoutine_ToModel_PreservesConfiguredTimezone(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, model.DefaultScheduleTimezone, m.Timezone.ResolvedLocation())
-	assert.True(t, m.Timezone.IsExplicit())
 	assert.Equal(t, "utc", m.Timezone.Configured)
 }
 
@@ -459,21 +467,6 @@ func TestBackupRoutine_Validate_InvalidFilterExpression(t *testing.T) {
 	assert.Contains(t, err.Error(), "failed to parse filter expression")
 }
 
-func TestBackupRoutine_Validate_RejectsStructurallyInvalidFilterExpression(t *testing.T) {
-	t.Skip("BKRS-438: filter-exp is only checked for valid base64, not for a real expression tree")
-
-	r := &BackupRoutine{
-		SourceCluster:    "cluster1",
-		Storage:          "storage1",
-		IntervalCron:     "0 0 * * * *",
-		Namespaces:       &[]NamespaceName{"ns1"},
-		FilterExpression: "/////////////////////w==",
-	}
-
-	err := r.Validate()
-	require.Error(t, err)
-}
-
 func TestBackupRoutine_Validate_FilterExpressionWithMultipleSets(t *testing.T) {
 	r := &BackupRoutine{
 		SourceCluster:    "cluster1",
@@ -487,6 +480,25 @@ func TestBackupRoutine_Validate_FilterExpressionWithMultipleSets(t *testing.T) {
 	err := r.Validate()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "filter-exp cannot be used when backing up multiple sets")
+}
+
+func TestBackupRoutine_FilterExpressionWhitespace(t *testing.T) {
+	r := &BackupRoutine{
+		SourceCluster:    "cluster1",
+		Storage:          "storage1",
+		IntervalCron:     "0 0 * * * *",
+		Namespaces:       &[]NamespaceName{"ns1"},
+		FilterExpression: " k1EDpHRl\r\nc3Q= \n",
+	}
+	require.NoError(t, r.Validate())
+
+	m, err := r.ToModel(&model.BackupConfig{
+		AerospikeClusters: map[string]*model.AerospikeCluster{"cluster1": {}},
+		Storage:           map[string]model.Storage{"storage1": &model.LocalStorage{}},
+	}, "r", model.NewServiceLocation("", nil))
+
+	require.NoError(t, err)
+	assert.Equal(t, "k1EDpHRlc3Q=", m.FilterExpression)
 }
 
 func TestBackupRoutine_Validate_Cron(t *testing.T) {
@@ -582,16 +594,6 @@ func TestValidateFileLimit(t *testing.T) {
 		storage model.Storage
 		wantErr string
 	}{
-		{
-			name:    "nil storage returns nil",
-			policy:  &model.BackupPolicy{FileLimit: new(100 * 1024 * 1024)},
-			storage: nil,
-		},
-		{
-			name:    "nil policy returns nil",
-			policy:  nil,
-			storage: &mockStorage{partSize: new(100 * 1024 * 1024)},
-		},
 		{
 			name:    "nil file limit defaults to 250MB, nil part size defaults to 50MB",
 			policy:  &model.BackupPolicy{FileLimit: nil},

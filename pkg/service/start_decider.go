@@ -62,17 +62,14 @@ func (g *startDecider) CanStart(
 	facts StartFacts,
 ) error {
 	if backupType == model.BackupTypeFull {
-		return g.canStartFull(policy, facts)
+		return g.canStartFull(facts)
 	}
 
 	return g.canStartIncremental(policy, facts)
 }
 
-func (g *startDecider) canStartFull(
-	policy *model.BackupPolicy,
-	facts StartFacts,
-) error {
-	if facts.FullRunningNow && !allowConcurrentFull(policy) {
+func (g *startDecider) canStartFull(facts StartFacts) error {
+	if facts.FullRunningNow {
 		return errFullAlreadyRunning
 	}
 
@@ -100,9 +97,4 @@ func (g *startDecider) canStartIncremental(
 	}
 
 	return nil
-}
-
-func allowConcurrentFull(_ *model.BackupPolicy) bool {
-	// Future extension point for BackupPolicy.AllowConcurrentFull.
-	return false
 }

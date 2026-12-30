@@ -32,7 +32,7 @@ type BackupStateRegistry interface {
 	Start(ctx context.Context)
 
 	// BackupStarted stores the handler of a started backup, so it can be tracked and canceled.
-	BackupStarted(routineName string, backupType model.BackupType, handler CancelableBackupHandler)
+	BackupStarted(routineName string, backupType model.BackupType, handler RoutineBackupHandler)
 	// BackupSucceeded drops the handler and rescans storage to refresh the last backup time.
 	BackupSucceeded(ctx context.Context, routine *model.BackupRoutine, backupType model.BackupType)
 	// BackupFailed drops the handler of a failed backup.
@@ -212,21 +212,11 @@ func (r *backupStateRegistry) scanRoutinesHistory(ctx context.Context, routines 
 func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, routine *model.BackupRoutine) error {
 	tracker := r.getTracker(routine.Name)
 
-	// Cancel any previous scan that might still be running
-	tracker.cancelScan()
-
-	// beginScan unblocks getState callers waiting on the canceled scan
-	// and installs a new channel. endScan closes it when this scan finishes,
-	// so getState always sees post-scan data.
-	scanCh := tracker.beginScan()
-	defer tracker.endScan(scanCh)
-
-	ctxWithCancel, cancelFunc := context.WithCancel(ctx)
-	defer cancelFunc()
-	tracker.setScanCancel(cancelFunc)
+	scanCtx, done := tracker.startScan(ctx)
+	defer done()
 
 	lastRun, duration, err := timeutil.MeasureDurationWithResult(func() (*model.BackupTime, error) {
-		return r.history.FindLastRun(ctxWithCancel, routine)
+		return r.history.FindLastRun(scanCtx, routine)
 	})
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
@@ -237,8 +227,12 @@ func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, rout
 			attr.Error(err), attr.Routine(routine.Name),
 			slog.Duration("duration", duration),
 		)
-		tracker.setLastRun(model.NewNoBackupTime())
 		return err
+	}
+
+	// FindLastRun can succeed after a newer scan canceled this one; its result is then stale.
+	if !tracker.setLastRun(scanCtx, lastRun) {
+		return scanCtx.Err()
 	}
 
 	slog.Info("Last existing backup",
@@ -246,7 +240,6 @@ func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, rout
 		slog.Any("time", lastRun),
 		slog.Duration("duration", duration),
 	)
-	tracker.setLastRun(lastRun)
 	prometheus.SetLastBackupTimestamp(routine.Name, lastRun)
 
 	return nil
@@ -256,7 +249,7 @@ func (r *backupStateRegistry) scanSingleRoutineHistory(ctx context.Context, rout
 func (r *backupStateRegistry) BackupStarted(
 	routineName string,
 	backupType model.BackupType,
-	handler CancelableBackupHandler,
+	handler RoutineBackupHandler,
 ) {
 	r.getTracker(routineName).register(backupType, handler)
 }
@@ -299,10 +292,12 @@ func (r *backupStateRegistry) GetRoutineState(routine *model.BackupRoutine) mode
 	}
 
 	return model.RoutineState{
-		Full:        snapshot.full,
-		Incremental: snapshot.incr,
-		LastRunTime: snapshot.lastRun,
-		NextRunTime: nextRunTime,
+		Full:                snapshot.full,
+		Incremental:         snapshot.incr,
+		LastRunTime:         snapshot.lastRun,
+		NextRunTime:         nextRunTime,
+		LastFullJobs:        snapshot.lastFullJobs,
+		LastIncrementalJobs: snapshot.lastIncrJobs,
 	}
 }
 

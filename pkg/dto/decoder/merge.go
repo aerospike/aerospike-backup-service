@@ -59,10 +59,6 @@ var errNoStoredSecret = errors.New(`"[secret]" is the API's redaction placeholde
 //	  }
 //	}
 func MergeSecrets(incoming, existing any) error {
-	if incoming == nil || existing == nil {
-		return nil
-	}
-
 	return mergeValue(reflect.ValueOf(incoming), reflect.ValueOf(existing), "")
 }
 
@@ -92,24 +88,12 @@ func mergeValue(incoming, existing reflect.Value, path string) error {
 			return nil
 		}
 
-		incomingElem := incoming.Elem()
+		// Elem of a nil pointer is the zero Value, the same as no stored value at all.
 		if existing.Kind() == reflect.Pointer {
-			if !existing.IsValid() {
-				return mergeValue(incomingElem, reflect.Value{}, path)
-			}
-
-			if existing.IsNil() {
-				return mergeValue(incomingElem, reflect.Value{}, path)
-			}
-
-			return mergeValue(incomingElem, existing.Elem(), path)
+			return mergeValue(incoming.Elem(), existing.Elem(), path)
 		}
 
-		if !existing.IsValid() {
-			return mergeValue(incomingElem, reflect.Value{}, path)
-		}
-
-		return mergeValue(incomingElem, existing, path)
+		return mergeValue(incoming.Elem(), existing, path)
 
 	case reflect.Interface:
 		if incoming.IsNil() {
@@ -147,7 +131,7 @@ func mergeValue(incoming, existing reflect.Value, path string) error {
 			}
 			keyPath := joinPath(path, fmt.Sprint(key.Interface()))
 
-			if incomingVal.Kind() != reflect.Pointer && !incomingVal.CanSet() {
+			if incomingVal.Kind() != reflect.Pointer {
 				mutable := reflect.New(incomingVal.Type()).Elem()
 				mutable.Set(incomingVal)
 				if err := mergeValue(mutable, existingVal, keyPath); err != nil {

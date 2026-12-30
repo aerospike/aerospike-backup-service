@@ -31,7 +31,7 @@ VERSION ?= $(shell cat VERSION)
 # Go parameters
 GO ?= $(shell which go || echo "/usr/local/go/bin/go")
 # go.uber.org/nilaway has no tagged releases; pin the module pseudo-version.
-NILAWAY_VERSION = v0.0.0-20260808063849-8649a03c818a
+NILAWAY_VERSION = v0.0.0-20261213234709-e1d86f105b6d
 # Keep in sync with golang.org/x/tools in go.mod.
 DEADCODE_VERSION = v0.49.0
 NFPM ?= $(shell which nfpm)
@@ -146,9 +146,26 @@ docker-buildx:
 test:
 	$(GOTEST) -v ./...
 
+# INTEGRATION_SHARDS splits the integration tests over that many processes run at once, each
+# with its own containers. INTEGRATION_TIMEOUT bounds one process.
+INTEGRATION_SHARDS ?= 1
+INTEGRATION_TIMEOUT ?= 30m
+INTEGRATION_DIR = $(WORKSPACE)/$(TARGET_DIR)/integration
+
 .PHONY: test-integration
 test-integration:
-	$(GOTEST) -tags=integration -count=1 -v -timeout 5m ./test/integration/...
+ifeq ($(INTEGRATION_SHARDS),1)
+	$(GOTEST) -tags=integration -count=1 -v -timeout $(INTEGRATION_TIMEOUT) ./test/integration/...
+else
+	mkdir -p $(INTEGRATION_DIR)
+	$(GOTEST) -c -tags=integration -o $(INTEGRATION_DIR)/integration.test ./test/integration
+	cd test/integration && seq $(INTEGRATION_SHARDS) | xargs -P $(INTEGRATION_SHARDS) -n 1 sh -c '\
+		log=$(INTEGRATION_DIR)/shard-$$1.log; \
+		ABS_IT_SHARD=$$1/$(INTEGRATION_SHARDS) $(INTEGRATION_DIR)/integration.test \
+			-test.v -test.count=1 -test.timeout=$(INTEGRATION_TIMEOUT) > $$log 2>&1 \
+		&& echo "shard $$1: ok" \
+		|| { grep -e "--- FAIL" $$log; echo "shard $$1: FAILED, see $$log"; exit 1; }' sh
+endif
 
 .PHONY: test-cover
 test-cover:
@@ -190,12 +207,14 @@ lint:
 
 # Production packages only: skip tests, generated mocks, the docs generator, and
 # out-of-module code (stdlib/deps). NilAway otherwise traces into net/http and similar.
+# -experimental-struct-init-v2 also reports pointer fields a struct literal leaves unset.
 .PHONY: nilaway
 nilaway: submodules
 	set -euo pipefail; \
 	packages="$$($(GO) list ./... | grep -vE '/(build/docs|docs)$$')"; \
 	$(GO) run go.uber.org/nilaway/cmd/nilaway@$(NILAWAY_VERSION) \
 		-test=false \
+		-experimental-struct-init-v2 \
 		-exclude-test-files \
 		-exclude-file-docstrings='Code generated' \
 		-include-pkgs=$$($(GO) list -m) \
@@ -231,7 +250,7 @@ DOCS_GENERATED := docs/docs.go docs/openapi.json docs/config.schema.json \
 	README.md docs/installation.md docs/configuration.md docs/api-examples.md \
 	docs/architecture.md docs/monitoring.md docs/migration.md docs/security.md \
 	docs/development.md docs/examples/ docs/readme/dto/ docs/metrics.json \
-	test/integration/README.md build/package/README.md
+	build/package/README.md
 
 # Ensure committed generated docs match the output of docs (no hand-edits, no stale docs).
 .PHONY: docs-check

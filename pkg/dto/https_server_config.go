@@ -190,10 +190,6 @@ func (s *ServerConfigHTTPS) resolveSecretAgent(config *model.Config) error {
 }
 
 func (s *ServerConfigHTTPS) fromModel(m *model.ServerConfigHTTPS) {
-	if m == nil {
-		return
-	}
-
 	s.ListenerConfig = newListenerFromModel(m.ListenerConfig)
 	s.Port = NewPortFromModel(m.Port)
 	s.CertFile = Path(m.CertFile)

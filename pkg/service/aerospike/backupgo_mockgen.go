@@ -101,18 +101,18 @@ func (mr *MockInfoGetterMockRecorder) GetBackupStatus(ctx, jobID any) *gomock.Ca
 }
 
 // GetClusterStable mocks base method.
-func (m *MockInfoGetter) GetClusterStable(ctx context.Context, namespace string) (bool, error) {
+func (m *MockInfoGetter) GetClusterStable(ctx context.Context, namespace string, ignoreMigrations bool) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetClusterStable", ctx, namespace)
+	ret := m.ctrl.Call(m, "GetClusterStable", ctx, namespace, ignoreMigrations)
 	ret0, _ := ret[0].(bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetClusterStable indicates an expected call of GetClusterStable.
-func (mr *MockInfoGetterMockRecorder) GetClusterStable(ctx, namespace any) *gomock.Call {
+func (mr *MockInfoGetterMockRecorder) GetClusterStable(ctx, namespace, ignoreMigrations any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetClusterStable", reflect.TypeOf((*MockInfoGetter)(nil).GetClusterStable), ctx, namespace)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetClusterStable", reflect.TypeOf((*MockInfoGetter)(nil).GetClusterStable), ctx, namespace, ignoreMigrations)
 }
 
 // GetNamespacesList mocks base method.
@@ -311,31 +311,17 @@ func (mr *MockInfoGetterMockRecorder) GetVersion(ctx any) *gomock.Call {
 }
 
 // OpenRestore mocks base method.
-func (m *MockInfoGetter) OpenRestore(ctx context.Context, namespace, jobID string) error {
+func (m *MockInfoGetter) OpenRestore(ctx context.Context, namespace string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "OpenRestore", ctx, namespace, jobID)
+	ret := m.ctrl.Call(m, "OpenRestore", ctx, namespace)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // OpenRestore indicates an expected call of OpenRestore.
-func (mr *MockInfoGetterMockRecorder) OpenRestore(ctx, namespace, jobID any) *gomock.Call {
+func (mr *MockInfoGetterMockRecorder) OpenRestore(ctx, namespace any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenRestore", reflect.TypeOf((*MockInfoGetter)(nil).OpenRestore), ctx, namespace, jobID)
-}
-
-// PrepareRestore mocks base method.
-func (m *MockInfoGetter) PrepareRestore(ctx context.Context, request *models0.RequestPrepareRestore) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PrepareRestore", ctx, request)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// PrepareRestore indicates an expected call of PrepareRestore.
-func (mr *MockInfoGetterMockRecorder) PrepareRestore(ctx, request any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PrepareRestore", reflect.TypeOf((*MockInfoGetter)(nil).PrepareRestore), ctx, request)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenRestore", reflect.TypeOf((*MockInfoGetter)(nil).OpenRestore), ctx, namespace)
 }
 
 // StartBackup mocks base method.
@@ -354,11 +340,12 @@ func (mr *MockInfoGetterMockRecorder) StartBackup(ctx, request any) *gomock.Call
 }
 
 // StartRestore mocks base method.
-func (m *MockInfoGetter) StartRestore(ctx context.Context, request *models0.RequestRestore) error {
+func (m *MockInfoGetter) StartRestore(ctx context.Context, request *models0.RequestRestore) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "StartRestore", ctx, request)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // StartRestore indicates an expected call of StartRestore.
@@ -380,6 +367,21 @@ func (m *MockInfoGetter) SupportsBatchWrite(ctx context.Context) (bool, error) {
 func (mr *MockInfoGetterMockRecorder) SupportsBatchWrite(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SupportsBatchWrite", reflect.TypeOf((*MockInfoGetter)(nil).SupportsBatchWrite), ctx)
+}
+
+// SupportsVectorDataType mocks base method.
+func (m *MockInfoGetter) SupportsVectorDataType(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SupportsVectorDataType", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SupportsVectorDataType indicates an expected call of SupportsVectorDataType.
+func (mr *MockInfoGetterMockRecorder) SupportsVectorDataType(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SupportsVectorDataType", reflect.TypeOf((*MockInfoGetter)(nil).SupportsVectorDataType), ctx)
 }
 
 // MockAerospikeClient is a mock of AerospikeClient interface.

@@ -1,10 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"time"
 
-	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/optional"
-	"github.com/aerospike/backup-go/models"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/ptr"
 )
 
 // BackupPolicy represents a scheduled backup policy.
@@ -58,97 +58,52 @@ type BackupPolicy struct {
 	UseCompression *bool
 	// Maximum number of concurrent requests to server nodes.
 	MaxConcurrentNodes *int
+	// Consistency is how consistent a server-side backup must be; empty for the server default.
+	Consistency BackupConsistency
 }
 
 // IsSealedOrDefault returns the value of the Sealed property.
 // If the property is not set, it returns the default value.
 func (p *BackupPolicy) IsSealedOrDefault() bool {
-	if p != nil && p.Sealed != nil {
-		return *p.Sealed
-	}
-
-	return *defaultConfig.backupPolicy.Sealed
+	return ptr.ValueOr(p.Sealed, *defaultConfig.backupPolicy.Sealed)
 }
 
 func (p *BackupPolicy) AllowConcurrentIncremental() bool {
-	if p != nil && p.ConcurrentIncremental != nil {
-		return *p.ConcurrentIncremental
-	}
-
-	return *defaultConfig.backupPolicy.ConcurrentIncremental
+	return ptr.ValueOr(p.ConcurrentIncremental, *defaultConfig.backupPolicy.ConcurrentIncremental)
 }
 
 func (p *BackupPolicy) GetIncrModeOrDefault() IncrMode {
-	if p != nil && p.IncrMode != "" {
-		return p.IncrMode
-	}
-
-	return defaultConfig.backupPolicy.IncrMode
+	return cmp.Or(p.IncrMode, defaultConfig.backupPolicy.IncrMode)
 }
 
 func (p *BackupPolicy) UseCompressionOrDefault() bool {
-	if p != nil && p.UseCompression != nil {
-		return *p.UseCompression
-	}
-
-	return *defaultConfig.backupPolicy.UseCompression
+	return ptr.ValueOr(p.UseCompression, *defaultConfig.backupPolicy.UseCompression)
 }
 
 // WithClusterConfigOrDefault reports whether a full backup also stores the cluster
 // configuration. If the property is not set, it returns the default value.
 func (p *BackupPolicy) WithClusterConfigOrDefault() bool {
-	if p != nil && p.WithClusterConfig != nil {
-		return *p.WithClusterConfig
-	}
-
-	return *defaultConfig.backupPolicy.WithClusterConfig
+	return ptr.ValueOr(p.WithClusterConfig, *defaultConfig.backupPolicy.WithClusterConfig)
 }
 
 func (p *BackupPolicy) CompactOrDefault() bool {
-	if p != nil && p.Compact != nil {
-		return *p.Compact
-	}
-
-	return *defaultConfig.backupPolicy.Compact
-}
-
-func (p *BackupPolicy) GetRetryPolicyOrDefault() *models.RetryPolicy {
-	if p != nil && p.RetryPolicy != nil {
-		return p.RetryPolicy.Backup()
-	}
-
-	return defaultConfig.backupPolicy.RetryPolicy.Backup()
+	return ptr.ValueOr(p.Compact, *defaultConfig.backupPolicy.Compact)
 }
 
 func (p *BackupPolicy) GetParallelOrDefault() int {
-	if p.Parallel != nil {
-		return *p.Parallel
-	}
-
-	return *defaultConfig.backupPolicy.Parallel
+	return ptr.ValueOr(p.Parallel, *defaultConfig.backupPolicy.Parallel)
 }
 
 func (p *BackupPolicy) GetParallelWriteOrDefault() int {
-	if p.ParallelWrite != nil {
-		return *p.ParallelWrite
-	}
-	return p.GetParallelOrDefault()
+	return ptr.ValueOr(p.ParallelWrite, p.GetParallelOrDefault())
 }
 
 func (p *BackupPolicy) GetFileLimitOrDefault() int {
-	if p.FileLimit != nil {
-		return *p.FileLimit
-	}
-
-	return *defaultConfig.backupPolicy.FileLimit
+	return ptr.ValueOr(p.FileLimit, *defaultConfig.backupPolicy.FileLimit)
 }
 
 func (p *BackupPolicy) GetSocketTimeoutOrDefault() time.Duration {
-	if p != nil && p.SocketTimeout != nil {
-		return *p.SocketTimeout
-	}
-
-	return DefaultSocketTimeout
+	return ptr.ValueOr(p.SocketTimeout, DefaultSocketTimeout)
 }
 
 // RetentionPolicy defines the rules for automatically removing old full and incremental backups.
@@ -157,17 +112,16 @@ type RetentionPolicy struct {
 	// FullBackups specifies the maximum number of the latest full backups to retain.
 	// Not set: All full backups are retained.
 	// Set to N >= 1: Only the last N successful full backups will be kept.
-	FullBackups optional.Optional[int]
+	FullBackups *int
 
 	// IncrBackups specifies the number of the latest full backups for which to retain
 	// their associated incremental backup chains.
-	// This field uses Optional[int] to distinguish three states:
-	// 1. Not set: All incremental backups for existing full backups are retained.
-	// 2. Set to 0: Explicitly keep NO incremental backups.
-	// 3. Set to M > 0: Keep the incremental chain only for the last M full backups.
+	// Not set: All incremental backups for existing full backups are retained.
+	// Set to 0: No incremental backups are kept.
+	// Set to M > 0: Keep the incremental chain only for the last M full backups.
 	//
 	// Note: M must not exceed the value set for FullBackups (N).
-	IncrBackups optional.Optional[int]
+	IncrBackups *int
 }
 
 func (r *RetentionPolicy) IsEmpty() bool {
@@ -175,5 +129,5 @@ func (r *RetentionPolicy) IsEmpty() bool {
 		return true
 	}
 
-	return !r.FullBackups.Present && !r.IncrBackups.Present
+	return r.FullBackups == nil && r.IncrBackups == nil
 }

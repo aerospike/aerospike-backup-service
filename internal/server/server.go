@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,7 +45,7 @@ var _ HTTP = (*serverHTTP)(nil)
 func NewServerHTTP(serverConfig *model.ServerConfigHTTP, service *handlers.Service) HTTP {
 	return newServerHTTP(
 		&serverConfig.ListenerConfig,
-		fmt.Sprintf("%s:%d", serverConfig.GetAddressOrDefault(), serverConfig.GetPortOrDefault()),
+		listenAddress(serverConfig.GetAddressOrDefault(), serverConfig.GetPortOrDefault()),
 		service,
 		nil,
 	)
@@ -58,10 +60,15 @@ func NewServerHTTPS(
 ) HTTP {
 	return newServerHTTP(
 		&serverConfig.ListenerConfig,
-		fmt.Sprintf("%s:%d", serverConfig.GetAddressOrDefault(), serverConfig.GetPortOrDefault()),
+		listenAddress(serverConfig.GetAddressOrDefault(), serverConfig.GetPortOrDefault()),
 		service,
 		tlsConfig,
 	)
+}
+
+// listenAddress joins host and port, bracketing an IPv6 host.
+func listenAddress(host string, port model.Port) string {
+	return net.JoinHostPort(host, strconv.Itoa(int(port)))
 }
 
 func newServerHTTP(

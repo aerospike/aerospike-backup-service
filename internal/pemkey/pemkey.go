@@ -74,6 +74,24 @@ func decryptLegacy(block *pem.Block, password string) (*pem.Block, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A wrong password sometimes decrypts to garbage with valid padding and no error,
+	// so a result that is not a private key is taken as a wrong password.
+	if !isPrivateKey(plain) {
+		return nil, x509.IncorrectPasswordError
+	}
 
 	return &pem.Block{Type: block.Type, Bytes: plain}, nil
+}
+
+// isPrivateKey reports whether der is a private key in one of the forms crypto/tls loads.
+func isPrivateKey(der []byte) bool {
+	if _, err := x509.ParsePKCS1PrivateKey(der); err == nil {
+		return true
+	}
+	if _, err := x509.ParseECPrivateKey(der); err == nil {
+		return true
+	}
+	_, err := x509.ParsePKCS8PrivateKey(der)
+
+	return err == nil
 }

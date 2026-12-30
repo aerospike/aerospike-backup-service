@@ -3,17 +3,23 @@ package aerospike
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"math"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
+	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/syncutil"
 	"github.com/aerospike/aerospike-client-go/v8"
 	"github.com/aerospike/backup-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
+
+// neverCloseIdle is a close delay that keeps a released client cached for good.
+const neverCloseIdle = time.Duration(math.MaxInt64)
 
 var cluster = &model.AerospikeCluster{
 	ClusterLabel: "test",
@@ -43,12 +49,12 @@ func Test_GetClient(t *testing.T) {
 	)
 
 	// First call will create a new client
-	client, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client)
 
 	// Second call will reuse the existing client
-	client2, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client2, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client2)
 	assert.Equal(t, client, client2)
@@ -82,10 +88,10 @@ func Test_GetClientParallel(t *testing.T) {
 	var err, err2 error
 	wg := sync.WaitGroup{}
 	wg.Go(func() {
-		client, err = clientManager.GetClient(t.Context(), cluster, nil, nil)
+		client, err = clientManager.GetClient(t.Context(), cluster, slog.Default())
 	})
 	wg.Go(func() {
-		client2, err2 = clientManager.GetClient(t.Context(), cluster, nil, nil)
+		client2, err2 = clientManager.GetClient(t.Context(), cluster, slog.Default())
 	})
 	wg.Wait()
 	require.NoError(t, err)
@@ -119,9 +125,9 @@ func Test_GetTwoClients(t *testing.T) {
 		10*time.Second,
 	)
 
-	client, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
-	client2, err := clientManager.GetClient(t.Context(), cluster2, nil, nil)
+	client2, err := clientManager.GetClient(t.Context(), cluster2, slog.Default())
 	require.NoError(t, err)
 
 	assert.NotEqual(t, client, client2)
@@ -150,7 +156,7 @@ func Test_GetClient_UnhealthyConnection(t *testing.T) {
 	)
 
 	// Try to get client - should fail due to unhealthy connection
-	client, err := manager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := manager.GetClient(t.Context(), cluster, slog.Default())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "aerospike cluster connection lost")
 	assert.Nil(t, client)
@@ -173,7 +179,7 @@ func Test_CreateClient_Errors(t *testing.T) {
 		10*time.Second,
 	)
 
-	client, err := clientManager.GetClient(t.Context(), aeroCluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), aeroCluster, slog.Default())
 	assert.Nil(t, client)
 	require.ErrorContains(t, err, "failed to connect to aerospike")
 }
@@ -200,7 +206,7 @@ func Test_Close(t *testing.T) {
 		100*time.Millisecond,
 	)
 
-	client, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client)
 	assertClientExists(t, clientManager, cluster, true)
@@ -233,10 +239,10 @@ func Test_Close_Multiple(t *testing.T) {
 		100*time.Millisecond,
 	)
 
-	client, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client)
-	client, err = clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err = clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client)
 
@@ -268,7 +274,7 @@ func Test_Close_CancelOnReuse(t *testing.T) {
 		100*time.Millisecond,
 	)
 
-	client, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.NotNil(t, client)
 
@@ -277,7 +283,7 @@ func Test_Close_CancelOnReuse(t *testing.T) {
 
 	// Reuse the client before it's closed
 	time.Sleep(50 * time.Millisecond)
-	client2, err := clientManager.GetClient(t.Context(), cluster, nil, nil)
+	client2, err := clientManager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 	assert.Equal(t, client, client2)
 
@@ -336,15 +342,15 @@ func Test_Close_DuringFailingHealthCheck(t *testing.T) {
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(healthyBackupClient, nil)
 	clientFactory.EXPECT().NewBackupClient(gomock.Any(), gomock.Any()).Return(deadBackupClient, nil)
 
-	manager := NewClientManager(clientFactory, 10*time.Second)
+	manager := NewClientManager(clientFactory, neverCloseIdle)
 
-	healthyClient, err := manager.GetClient(t.Context(), cluster, nil, nil)
+	healthyClient, err := manager.GetClient(t.Context(), cluster, slog.Default())
 	require.NoError(t, err)
 
 	getDeadDone := make(chan struct{})
 	go func() {
 		defer close(getDeadDone)
-		_, err := manager.GetClient(t.Context(), cluster2, nil, nil)
+		_, err := manager.GetClient(t.Context(), cluster2, slog.Default())
 		assert.Error(t, err)
 	}()
 	<-healthCheckStarted
@@ -399,14 +405,14 @@ func Test_GetClient_WaitersGetFreshEntryAfterDrop(t *testing.T) {
 	firstDone := make(chan struct{})
 	go func() {
 		defer close(firstDone)
-		_, err := manager.GetClient(t.Context(), cluster, nil, nil)
+		_, err := manager.GetClient(t.Context(), cluster, slog.Default())
 		assert.Error(t, err)
 	}()
 	<-healthCheckStarted
 
 	waiterClient := make(chan Client, 1)
 	go func() {
-		client, err := manager.GetClient(t.Context(), cluster, nil, nil)
+		client, err := manager.GetClient(t.Context(), cluster, slog.Default())
 		assert.NoError(t, err)
 		waiterClient <- client
 	}()
@@ -463,7 +469,8 @@ func Test_ClientInfo_ClosedEntryIsNotReused(t *testing.T) {
 	require.True(t, info.closeIfUnused())
 	assert.False(t, info.closeIfUnused(), "an entry closes once")
 
-	_, _, err := info.acquire(t.Context(), NewMockClientFactory(gomock.NewController(t)), nil, nil)
+	factory := NewMockClientFactory(gomock.NewController(t))
+	_, _, err := info.acquire(t.Context(), factory, syncutil.NoLimit{}, slog.Default())
 	require.ErrorIs(t, err, errClientInfoClosed)
 }
 

@@ -5,7 +5,7 @@ type TLS struct {
 	ClientTLS
 	// Path to a directory of trusted CA certificates.
 	CAPath string
-	// TLS protocol selection criteria. This format is the same as Apache's SSL Protocol.
+	// Space-separated TLS versions to allow: TLSv1.2, TLSv1.3 or both.
 	Protocols string
 	// Colon-separated IANA TLS 1.2 cipher suite names.
 	// The suite must match the certificate key type. If omitted, Go crypto/tls

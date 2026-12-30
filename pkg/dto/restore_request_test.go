@@ -362,6 +362,30 @@ func TestRestoreTimestampRequest_Validate(t *testing.T) {
 			err: errEmpty,
 		},
 		{
+			name: "routine with a path",
+			request: RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{
+					Cluster: validCluster,
+				},
+				Policy:  validPolicy,
+				Time:    1739538000000,
+				Routine: "x/../daily",
+			},
+			err: errInvalidValue,
+		},
+		{
+			name: "routine that is the parent folder",
+			request: RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{
+					Cluster: validCluster,
+				},
+				Policy:  validPolicy,
+				Time:    1739538000000,
+				Routine: "..",
+			},
+			err: errInvalidValue,
+		},
+		{
 			name: "missing cluster",
 			request: RestoreTimestampRequest{
 				Time:    1739538000000,
@@ -546,6 +570,151 @@ func TestRestoreRequest_ToModel(t *testing.T) {
 	}
 }
 
+// TestRestoreRequests_ToModel_StorageByBackupMode checks that both restore requests refuse
+// storage other than S3 in the server backup mode, and take it in the scan mode.
+func TestRestoreRequests_ToModel_StorageByBackupMode(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		backupMode model.BackupMode
+		policy     BaseRestorePolicy
+		wantErr    string
+	}{
+		{name: "scan mode local storage", backupMode: model.BackupModeScan},
+		{name: "server mode local storage", backupMode: model.BackupModeServer,
+			policy:  BaseRestorePolicy{Mode: RestoreModeStrict},
+			wantErr: `the restore storage is not S3 storage, which backup-mode "server" requires`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := model.NewConfig()
+			config.ServiceConfig.Backup = &model.BackupCommonConfig{BackupMode: tt.backupMode}
+			require.NoError(t, config.AddCluster("cluster", &model.AerospikeCluster{}))
+			require.NoError(t, config.AddStorage("local", &model.LocalStorage{Path: "path"}))
+
+			_, pathErr := (&RestoreRequest{
+				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
+				StorageConfig:            StorageConfig{Name: "local"},
+				BackupDataPath:           "routine/backup",
+				Policy:                   &RestorePolicy{BaseRestorePolicy: tt.policy},
+			}).ToModel(config)
+			_, timestampErr := (&RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
+				StorageConfig:            StorageConfig{Name: "local"},
+				Time:                     1739538000000,
+				Routine:                  "routine",
+				Policy:                   &TimestampRestorePolicy{BaseRestorePolicy: tt.policy},
+			}).ToModel(config)
+
+			for request, err := range map[string]error{"by path": pathErr, "by timestamp": timestampErr} {
+				if tt.wantErr == "" {
+					require.NoError(t, err, request)
+					continue
+				}
+
+				require.ErrorIs(t, err, errInvalidValue, request)
+				require.ErrorContains(t, err, tt.wantErr, request)
+			}
+		})
+	}
+}
+
+// TestRestoreRequest_ToModel_BackupKey checks that a restore by path in the server backup mode
+// names a backup by a path that ends with its job id, and that the scan mode takes any path.
+func TestRestoreRequest_ToModel_BackupKey(t *testing.T) {
+	t.Parallel()
+
+	strict := BaseRestorePolicy{Mode: RestoreModeStrict}
+	tests := []struct {
+		name       string
+		backupMode model.BackupMode
+		policy     BaseRestorePolicy
+		key        string
+		wantErr    string
+	}{
+		{name: "server mode job id", backupMode: model.BackupModeServer, policy: strict,
+			key: "exports/q4/260316T142035-k3f9"},
+		{name: "server mode no job id", backupMode: model.BackupModeServer, policy: strict, key: "routine/backup",
+			wantErr: `backup-data-path "routine/backup" does not end with a server backup job id`},
+		{name: "scan mode", backupMode: model.BackupModeScan, key: "routine/backup"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := model.NewConfig()
+			config.ServiceConfig.Backup = &model.BackupCommonConfig{BackupMode: tt.backupMode}
+			require.NoError(t, config.AddCluster("cluster", &model.AerospikeCluster{}))
+			require.NoError(t, config.AddStorage("s3", &model.S3Storage{Bucket: "bucket"}))
+
+			_, err := (&RestoreRequest{
+				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
+				StorageConfig:            StorageConfig{Name: "s3"},
+				BackupDataPath:           Path(tt.key),
+				Policy:                   &RestorePolicy{BaseRestorePolicy: tt.policy},
+			}).ToModel(config)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.ErrorIs(t, err, errInvalidValue)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestRestoreTimestampRequest_ToModel_DisableReordering(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		backupMode        model.BackupMode
+		policy            BaseRestorePolicy
+		disableReordering bool
+		wantErr           string
+	}{
+		{name: "server mode without disable-reordering", backupMode: model.BackupModeServer,
+			policy: BaseRestorePolicy{Mode: RestoreModeStrict}},
+		{name: "scan mode with disable-reordering", backupMode: model.BackupModeScan, disableReordering: true},
+		{name: "server mode with disable-reordering", backupMode: model.BackupModeServer, disableReordering: true,
+			policy:  BaseRestorePolicy{Mode: RestoreModeStrict},
+			wantErr: `restore request sets disable-reordering, which backup-mode "server" does not support`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			config := model.NewConfig()
+			config.ServiceConfig.Backup = &model.BackupCommonConfig{BackupMode: tt.backupMode}
+			require.NoError(t, config.AddCluster("cluster", &model.AerospikeCluster{}))
+			require.NoError(t, config.AddStorage("s3", &model.S3Storage{Bucket: "bucket"}))
+
+			_, err := (&RestoreTimestampRequest{
+				DestinationClusterConfig: DestinationClusterConfig{Name: "cluster"},
+				StorageConfig:            StorageConfig{Name: "s3"},
+				Time:                     1739538000000,
+				Routine:                  "routine",
+				Policy:                   &TimestampRestorePolicy{BaseRestorePolicy: tt.policy},
+				DisableReordering:        tt.disableReordering,
+			}).ToModel(config)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.ErrorIs(t, err, errInvalidValue)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
+}
+
 func TestNewRestoreRequestFromReader(t *testing.T) {
 	t.Parallel()
 
@@ -569,7 +738,7 @@ func TestNewRestoreTimestampRequestFromReader(t *testing.T) {
 	req, err := NewFromReader[RestoreTimestampRequest](strings.NewReader(jsonReq), decoder.JSON)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1739538000000), req.Time)
-	assert.Equal(t, "daily", req.Routine)
+	assert.Equal(t, RoutineName("daily"), req.Routine)
 }
 
 func TestNewRestoreTimestampRequestFromReader_InvalidJSON(t *testing.T) {

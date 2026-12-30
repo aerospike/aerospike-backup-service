@@ -69,6 +69,7 @@ func TestNewBackupDetailsFromModel(t *testing.T) {
 			UDFCount:            2,
 			Compression:         model.CompressionModeNone,
 			Encryption:          model.EncryptionModeNone,
+			Consistency:         model.BackupConsistencyFuzzy,
 		},
 		"daily/backup/key",
 		storage,
@@ -91,6 +92,7 @@ func TestNewBackupDetailsFromModel(t *testing.T) {
 	assert.Equal(t, from, details.From)
 	assert.Equal(t, "test-ns", details.Namespace)
 	assert.Equal(t, uint64(100), details.RecordCount)
+	assert.Equal(t, "fuzzy", details.Consistency)
 	require.NotNil(t, details.Storage)
 }
 
@@ -199,10 +201,6 @@ func TestNewClusterFromReader_InvalidYAML(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestNewBackupDetailsFromModel_Nil(t *testing.T) {
-	assert.Nil(t, NewBackupDetailsFromModel(nil, &model.BackupConfig{}))
-}
-
 func serviceLocation(t *testing.T, configured string) model.Location {
 	t.Helper()
 	loc, err := model.ResolveTimezone(configured)
@@ -217,4 +215,15 @@ func routineLocation(t *testing.T, configured string, service model.Location) mo
 	require.NoError(t, err)
 
 	return model.NewRoutineLocation(configured, loc, service)
+}
+
+// A finish time before the creation time, from two clocks, gives no duration.
+func TestFinishTimestampAndDuration_FinishedBeforeCreated(t *testing.T) {
+	created := time.Date(2026, 11, 18, 12, 0, 1, 0, time.UTC)
+	finished := created.Add(-200 * time.Millisecond)
+
+	timestamp, duration := finishTimestampAndDuration(created, finished)
+
+	assert.Equal(t, finished.UnixMilli(), timestamp)
+	assert.Zero(t, duration)
 }

@@ -294,6 +294,13 @@ func TestCertificateReloadDoesNotDropInFlightRequests(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestClientAuthFailsBeforeLoad(t *testing.T) {
+	provider := newCertificateProvider(&model.ServerConfigHTTPS{}, newTestResolver(t), WatchInterval)
+
+	_, _, err := provider.ClientAuth()
+	require.ErrorContains(t, err, "HTTPS client CA pool is not loaded")
+}
+
 func TestNoReloadIsANoOp(t *testing.T) {
 	reloader := NoReload()
 	require.NoError(t, reloader.Load(t.Context()))
@@ -323,6 +330,39 @@ func TestClientCAReloadAcceptsNewClientAndRejectsOld(t *testing.T) {
 		return mtlsGet(addr, files.clientCertFile, files.clientKeyFile, files.caFile) != nil
 	}, time.Second, 20*time.Millisecond)
 	require.NoError(t, mtlsGet(addr, replacement.clientCertFile, replacement.clientKeyFile, replacement.caFile))
+}
+
+func TestClientCAReloadKeepsCRL(t *testing.T) {
+	logs := &lockedLogBuffer{}
+	originalLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(originalLogger) })
+
+	pki := createTestPKI(t, 2)
+	crlFile := filepath.Join(t.TempDir(), "client.crl")
+	pki.writeCRL(
+		t, crlFile, []*big.Int{pki.clients[0].cert.SerialNumber},
+		time.Now().Add(-time.Minute), time.Now().Add(time.Hour), 1, true,
+	)
+	tlsCfg := startReloadingConfigWithModel(t, &model.ServerConfigHTTPS{
+		CertFile:     pki.certFile,
+		KeyFile:      pki.keyFile,
+		ClientCAFile: pki.caFile,
+		CRLFile:      crlFile,
+		ClientAuth:   model.TLSClientAuthRequireAndVerify,
+	})
+	addr := startHTTPSServer(t, tlsCfg)
+	require.Error(t, mtlsGet(addr, pki.clients[0].certFile, pki.clients[0].keyFile, pki.caFile))
+
+	bundle := append(readFile(t, pki.caFile), readFile(t, createTestCertificateFiles(t).caFile)...)
+	require.NoError(t, os.WriteFile(pki.caFile, bundle, 0o600))
+	bumpFileMtime(t, pki.caFile)
+	require.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), "rotated HTTPS client CA pool")
+	}, time.Second, 10*time.Millisecond)
+
+	require.Error(t, mtlsGet(addr, pki.clients[0].certFile, pki.clients[0].keyFile, pki.caFile))
+	require.NoError(t, mtlsGet(addr, pki.clients[1].certFile, pki.clients[1].keyFile, pki.caFile))
 }
 
 func TestClientCAKeepsLastGoodOnInvalidFileAndRecovers(t *testing.T) {

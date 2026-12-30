@@ -19,21 +19,11 @@ var incrModes = []IncrMode{IncrModeDifferential, IncrModeCumulative}
 
 // Validate checks that the incremental mode is supported.
 func (m IncrMode) Validate() error {
-	if m == "" {
-		return nil
-	}
-	if _, ok := canonicalEnum(m, incrModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("incr-mode", m, incrModes)
+	return validateEnum("incr-mode", m, incrModes)
 }
 
 // ToModel converts the DTO incremental mode to the model type.
 func (m IncrMode) ToModel() model.IncrMode {
-	if m == "" {
-		return ""
-	}
 	c, _ := canonicalEnum(m, incrModes)
 	return model.IncrMode(c)
 }

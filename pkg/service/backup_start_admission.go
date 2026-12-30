@@ -1,19 +1,22 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
-	"github.com/google/uuid"
 )
+
+// ErrBackupSkipped is wrapped by every StartController denial: the backup was not started.
+var ErrBackupSkipped = errors.New("backup skipped")
 
 // StartController decides whether a backup may start and holds the reservation until the run ends.
 type StartController interface {
 	// TryStart asks permission to start a backup of the given type for the routine.
 	//
-	// If the start is denied, it returns an error wrapping errBackupSkipped.
+	// If the start is denied, it returns an error wrapping ErrBackupSkipped.
 	// If it is allowed, it returns a release callback that MUST be called exactly
 	// once to clear the reservation.
 	TryStart(
@@ -26,16 +29,11 @@ type StartController interface {
 	HasBackupRunning(routine *model.BackupRoutine) bool
 }
 
-// TokenID identifies a single in-flight admission reservation.
-type TokenID = uuid.UUID
-
 type startController struct {
 	registry     BackupStateRegistry
 	startDecider StartDecider
 
 	mu sync.Mutex
-	// tokenToReservation tracks which reservation each token owns.
-	tokenToReservation map[TokenID]reservationKey
 	// activeReservations tracks how many pending starts exist by routine+type.
 	activeReservations map[reservationKey]int
 }
@@ -55,7 +53,6 @@ func NewStartController(
 	return &startController{
 		registry:           registry,
 		startDecider:       policy,
-		tokenToReservation: make(map[TokenID]reservationKey),
 		activeReservations: make(map[reservationKey]int),
 	}
 }
@@ -70,20 +67,16 @@ func (s *startController) TryStart(
 
 	facts := s.buildStartFacts(routine, now)
 	if err := s.startDecider.CanStart(backupType, routine.BackupPolicy, facts); err != nil {
-		return nil, fmt.Errorf("%w: %w", errBackupSkipped, err)
+		return nil, fmt.Errorf("%w: %w", ErrBackupSkipped, err)
 	}
 
-	tokenID := uuid.New()
 	key := reservationKey{
 		routineName: routine.Name,
 		backupType:  backupType,
 	}
-	s.tokenToReservation[tokenID] = key
 	s.activeReservations[key]++
 
-	return func() {
-		s.release(tokenID)
-	}, nil
+	return sync.OnceFunc(func() { s.release(key) }), nil
 }
 
 // HasBackupRunning reports whether a full or incremental backup is active for the routine.
@@ -110,19 +103,11 @@ func (s *startController) hasPendingStartLocked(key reservationKey) bool {
 	return s.activeReservations[key] > 0
 }
 
-// release clears one reservation by token.
-//
-// This operation is idempotent: unknown or already-released tokens are ignored.
-// Multiple reservations for the same routine/type are tracked by a reference count.
-func (s *startController) release(tokenID TokenID) {
+// release clears one reservation for key. TryStart wraps it in sync.OnceFunc, so each
+// reservation is released once however often its callback runs.
+func (s *startController) release(key reservationKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	key, ok := s.tokenToReservation[tokenID]
-	if !ok {
-		return
-	}
-	delete(s.tokenToReservation, tokenID)
 
 	count := s.activeReservations[key]
 	if count <= 1 {

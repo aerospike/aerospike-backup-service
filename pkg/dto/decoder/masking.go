@@ -76,7 +76,8 @@ func isRedactable(v reflect.Value) bool {
 }
 
 // asRedactable returns v as the credential it is, or false when it is none. The caller
-// establishes that v can be read, through CanInterface.
+// establishes that v can be read: merge checks CanInterface, and redaction never descends
+// into unexported fields.
 func asRedactable(v reflect.Value) (redact.Redactable, bool) {
 	if v.Kind() == reflect.Pointer {
 		return nil, false
@@ -93,15 +94,6 @@ func asRedactable(v reflect.Value) (redact.Redactable, bool) {
 func redactValue(v reflect.Value, seen copies) reflect.Value {
 	if !v.IsValid() {
 		return v
-	}
-
-	// A value read through an unexported field is read-only: reflect refuses to assign it
-	// anywhere, so copying it into the rebuilt struct panics. The walk substitutes the zero
-	// value, which is the only thing reflect allows here and the safe direction for a value
-	// that may carry a credential. This is what keeps types that hold private state -
-	// time.Time, sync.Mutex, a wrapped error - out of the walk's way without naming any of them.
-	if !v.CanInterface() {
-		return reflect.Zero(v.Type())
 	}
 
 	if r, ok := asRedactable(v); ok {
@@ -153,6 +145,7 @@ func redactPointer(v reflect.Value, seen copies) reflect.Value {
 func redactStruct(v reflect.Value, seen copies) reflect.Value {
 	dst := reflect.New(v.Type()).Elem()
 	for i := range v.NumField() {
+		// Unexported fields are not settable, so they keep their zero value and are never read.
 		if field := dst.Field(i); field.CanSet() {
 			setField(field, redactValue(v.Field(i), seen))
 		}

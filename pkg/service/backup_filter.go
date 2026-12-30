@@ -10,8 +10,8 @@ import (
 // BackupFilter selects which backups GetBackups returns. Only the filter types of this package
 // are accepted, because GetBackups switches on the concrete type.
 type BackupFilter interface {
-	// timeBounds returns time bounds specified for current filter.
-	timeBounds() model.TimeBounds
+	// TimeBounds returns time bounds specified for current filter.
+	TimeBounds() model.TimeBounds
 }
 
 // BaseFilter contains common filter attributes.
@@ -66,7 +66,6 @@ func (f *RoutineFilter) WithFromTime(fromTime time.Time) *RoutineFilter {
 }
 
 // WithToTime sets the upper bound for Created timestamp filtering.
-// Returned backups will be finished by given toTime.
 func (f *RoutineFilter) WithToTime(toTime time.Time) *RoutineFilter {
 	f.ToTime = &toTime
 	return f
@@ -82,22 +81,7 @@ func (f *RoutineFilter) WithTimeBounds(bounds model.TimeBounds) *RoutineFilter {
 // String returns a readable filter representation for logging/debugging.
 func (f *RoutineFilter) String() string {
 	return fmt.Sprintf("routine: %s storage: %s type: %v last: %v timebounds: %s",
-		f.routineName, f.storage.String(), f.backupType, f.onlyLast, f.timeBounds().String())
-}
-
-// getPath returns the storage root path for this routine and job type.
-func (f *RoutineFilter) getPath() string {
-	return backupRootPath(f.routineName, f.backupType)
-}
-
-// getUpperBoundary returns the storage path prefix upper bound derived from ToTime.
-// If ToTime is unset, all timestamps are allowed.
-func (f *RoutineFilter) getUpperBoundary(pathService PathService) string {
-	if f.ToTime != nil {
-		return pathService.GetTimestampPath(f.routineName, *f.ToTime, f.backupType)
-	}
-
-	return "\uffff"
+		f.routineName, f.storage.String(), f.backupType, f.onlyLast, f.TimeBounds().String())
 }
 
 // PathFilter for filtering by explicit path.
@@ -116,34 +100,44 @@ func NewPathFilter(path string, storage model.Storage) *PathFilter {
 }
 
 // TimeBounds returns time bounds for a base filter.
-func (b *BaseFilter) timeBounds() model.TimeBounds {
+func (b *BaseFilter) TimeBounds() model.TimeBounds {
 	return model.TimeBounds{
 		FromTime: b.FromTime,
 		ToTime:   b.ToTime,
 	}
 }
 
-// WithToTime sets the upper bound for Created timestamp filtering.
-// Returned backups will be finished by given toTime.
-func (p *PathFilter) WithToTime(toTime time.Time) *PathFilter {
-	p.ToTime = &toTime
-	return p
-}
-
-// WithFromTime sets the lower bound for Created timestamp filtering.
-func (p *PathFilter) WithFromTime(fromTime time.Time) *PathFilter {
-	p.FromTime = &fromTime
-	return p
-}
-
-// WithTimeBounds sets both Created timestamp bounds at once.
-func (p *PathFilter) WithTimeBounds(bounds model.TimeBounds) *PathFilter {
-	p.FromTime = bounds.FromTime
-	p.ToTime = bounds.ToTime
-	return p
-}
-
 func (p *PathFilter) String() string {
 	return fmt.Sprintf("path: %v storage: %s timebounds: %s",
-		p.path, p.storage.String(), p.timeBounds().String())
+		p.path, p.storage.String(), p.TimeBounds().String())
+}
+
+// RoutineName returns the name of the routine whose backups the filter selects.
+func (f *RoutineFilter) RoutineName() string {
+	return f.routineName
+}
+
+// Storage returns the storage the routine writes its backups to.
+func (f *RoutineFilter) Storage() model.Storage {
+	return f.storage
+}
+
+// BackupType returns the type of backups the filter selects.
+func (f *RoutineFilter) BackupType() model.BackupType {
+	return f.backupType
+}
+
+// OnlyLast reports whether only the latest matching backup is selected.
+func (f *RoutineFilter) OnlyLast() bool {
+	return f.onlyLast
+}
+
+// Path returns the backup path the filter selects.
+func (p *PathFilter) Path() string {
+	return p.path
+}
+
+// Storage returns the storage the backup path is read from.
+func (p *PathFilter) Storage() model.Storage {
+	return p.storage
 }

@@ -2,12 +2,18 @@ package dto
 
 import (
 	"crypto/tls"
+	"slices"
 	"strings"
 
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 )
 
-const clusterTLSProtocol12 = "TLSv1.2"
+const (
+	clusterTLSProtocol12 = "TLSv1.2"
+	clusterTLSProtocol13 = "TLSv1.3"
+)
+
+var clusterTLSProtocols = []string{clusterTLSProtocol12, clusterTLSProtocol13}
 
 var clusterCipherSuites = func() map[string]bool {
 	result := make(map[string]bool)
@@ -25,9 +31,9 @@ type TLS struct {
 	ClientTLS `yaml:",inline"`
 	// Path to a directory of trusted CA certificates.
 	CAPath Path `yaml:"ca-path,omitempty" json:"ca-path,omitempty" example:"/path/to/ca" extensions:"x-nullable"`
-	// TLS protocol selection criteria. This format is the same as Apache's SSL Protocol.
-	// Empty by default, which leaves the choice to Go and negotiates TLS 1.2 or 1.3.
-	// Setting a single version pins both the minimum and the maximum to it.
+	// Space-separated TLS versions to allow: TLSv1.2, TLSv1.3 or both.
+	// Empty by default, which negotiates TLS 1.3 and falls back to TLS 1.2.
+	// TLSv1.3 requires TLS 1.3; TLSv1.2 pins TLS 1.2.
 	Protocols string `yaml:"protocols,omitempty" json:"protocols,omitempty" extensions:"x-nullable"`
 	// Colon-separated IANA TLS 1.2 cipher suite names (not OpenSSL nicknames).
 	// The suite must match the certificate key type (RSA vs ECDSA).
@@ -102,8 +108,8 @@ func (t *TLS) validateKeyfilePassword() error {
 
 func (t *TLS) validateTLSFields() error {
 	for protocol := range strings.FieldsSeq(t.Protocols) {
-		if protocol != clusterTLSProtocol12 {
-			return errValidationInvalidValue("protocols", protocol, []string{clusterTLSProtocol12})
+		if !slices.Contains(clusterTLSProtocols, protocol) {
+			return errValidationInvalidValue("protocols", protocol, clusterTLSProtocols)
 		}
 	}
 

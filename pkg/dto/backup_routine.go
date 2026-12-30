@@ -10,6 +10,7 @@ import (
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/model"
 	"github.com/aerospike/aerospike-backup-service/v3/pkg/util/cron"
 	as "github.com/aerospike/aerospike-client-go/v8"
+	"github.com/aerospike/backup-go"
 )
 
 const maxChunks = 10_000
@@ -53,7 +54,7 @@ type BackupRoutine struct {
 	// If the list is empty or omitted, no rack filtering is applied.
 	// Mutually exclusive with partition-list and node-list in this routine,
 	// and also mutually exclusive with the cluster's prefer-racks setting.
-	RackList []int `yaml:"rack-list,omitempty" json:"rack-list,omitempty" extensions:"x-nullable"`
+	RackList []int `yaml:"rack-list,omitempty" json:"rack-list,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
 
 	// PartitionList defines the list of partitions to include in the backup.
 	// The format supports individual partitions or ranges.
@@ -63,7 +64,7 @@ type BackupRoutine struct {
 	// By default, all partitions (0 to 4095) are backed up.
 	// Mutually exclusive with node-list and rack-list in this routine,
 	// and also mutually exclusive with the cluster's prefer-racks setting.
-	PartitionList string `yaml:"partition-list,omitempty" json:"partition-list,omitempty" extensions:"x-nullable"`
+	PartitionList string `yaml:"partition-list,omitempty" json:"partition-list,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
 
 	// NodeList specifies which Aerospike nodes to include in the backup.
 	// Only the listed nodes will be backed up.
@@ -76,7 +77,7 @@ type BackupRoutine struct {
 	// Mutually exclusive with partition-list and rack-list in this routine,
 	// and also mutually exclusive with the cluster's prefer-racks setting.
 	// Parallelism is determined by the number of listed nodes unless `BackupPolicy.Parallel` is set to a lower value.
-	NodeList []string `yaml:"node-list,omitempty" json:"node-list,omitempty" extensions:"x-nullable"`
+	NodeList []string `yaml:"node-list,omitempty" json:"node-list,omitempty" extensions:"x-nullable,x-backup-mode=scan"`
 
 	// Base64 encoded filter expression. Use the encoded filter expression in each scan call,
 	// which can be used to do a partial backup. The expression to be used can be Base64
@@ -95,23 +96,6 @@ const (
 )
 
 // Validate validates the backup routine configuration.
-// validateNamespaces checks the routine's namespace list for duplicates and each name against
-// the Aerospike naming rules.
-func validateNamespaces(namespaces []NamespaceName) error {
-	if err := validateUnique("namespaces", namespaces); err != nil {
-		return err
-	}
-
-	for i, namespace := range namespaces {
-		field := fmt.Sprintf("namespaces[%d]", i)
-		if err := errValidationInvalidName(field, string(namespace), namespace.Validate()); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
 func (r *BackupRoutine) Validate() error {
 	if r == nil {
 		return errors.New("backup routine is not specified")
@@ -150,13 +134,13 @@ func (r *BackupRoutine) Validate() error {
 	if r.Namespaces == nil {
 		return errValidationEmptyField("namespaces")
 	}
-	if err := validateNamespaces(*r.Namespaces); err != nil {
+	if err := validateNames("namespaces", *r.Namespaces, NamespaceName.Validate); err != nil {
 		return err
 	}
-	if err := validateUniqueNonEmpty("set-list", r.SetList); err != nil {
+	if err := validateNames("set-list", r.SetList, checkSetName); err != nil {
 		return err
 	}
-	if err := validateUniqueNonEmpty("bin-list", r.BinList); err != nil {
+	if err := validateNames("bin-list", r.BinList, checkBinName); err != nil {
 		return err
 	}
 	if err := validateUnique(rackListField, r.RackList); err != nil {
@@ -165,7 +149,11 @@ func (r *BackupRoutine) Validate() error {
 	if err := validateUniqueNonEmpty(nodeListField, r.NodeList); err != nil {
 		return err
 	}
-	if err := validateFilterExpression(r.FilterExpression, r.SetList); err != nil {
+	filterExpression := withoutWhitespace(r.FilterExpression)
+	if filterExpression != "" && len(r.SetList) > 1 {
+		return errors.New("filter-exp cannot be used when backing up multiple sets")
+	}
+	if err := validateFilterExpression(filterExpression); err != nil {
 		return err
 	}
 
@@ -188,18 +176,21 @@ func validateRoutineSelectorExclusivity(partitionList string, rackList []int, no
 
 // validateFilterExpression checks that filter-exp carries the encoding the Aerospike client
 // expects, leaving that encoding the client's business rather than this package's.
-func validateFilterExpression(filterExpression string, setList []string) error {
+func validateFilterExpression(filterExpression string) error {
 	if filterExpression == "" {
 		return nil
-	}
-	if len(setList) > 1 {
-		return errors.New("filter-exp cannot be used when backing up multiple sets")
 	}
 	if _, err := as.ExpFromBase64(filterExpression); err != nil {
 		return fmt.Errorf("failed to parse filter expression: %w", err)
 	}
 
 	return nil
+}
+
+// withoutWhitespace drops the line breaks and spaces that wrapping adds to a base64 value. Base64
+// holds none of its own, and a server info command cannot carry a line break.
+func withoutWhitespace(value string) string {
+	return strings.Join(strings.Fields(value), "")
 }
 
 // validateCron rejects an expression that does not parse or will never fire again, such as one
@@ -210,17 +201,17 @@ func validateCron(expression string) error {
 	return err
 }
 
+// validatePartitionList accepts partition IDs and ranges that backup-go also parses: every
+// backup of the routine parses the list with it, so a list it rejects fails every backup.
 func validatePartitionList(partitionList string) error {
 	if partitionList == "" {
 		return nil // empty list is valid
 	}
+	if _, err := backup.ParsePartitionFilterListString("", partitionList); err != nil {
+		return err
+	}
 
 	for entry := range strings.SplitSeq(partitionList, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			return errors.New("empty entry in partition list")
-		}
-
 		if err := validatePartitionEntry(entry); err != nil {
 			return err
 		}
@@ -242,17 +233,17 @@ func validatePartitionEntry(entry string) error {
 }
 
 func validatePartitionRange(entry string) error {
-	parts := strings.SplitN(entry, "-", 2)
-	if len(parts) != 2 {
+	startStr, countStr, ok := strings.Cut(entry, "-")
+	if !ok {
 		return fmt.Errorf("invalid range format: %q", entry)
 	}
 
-	start, err := strconv.Atoi(parts[0])
+	start, err := strconv.Atoi(startStr)
 	if err != nil || start < 0 || start > 4095 {
 		return fmt.Errorf("invalid start in range %q: must be int between 0 and 4095", entry)
 	}
 
-	count, err := strconv.Atoi(parts[1])
+	count, err := strconv.Atoi(countStr)
 	if err != nil || count < 1 || start+count > 4096 {
 		return fmt.Errorf("invalid count in range %q: must be >=1 and start+count <= 4096", entry)
 	}
@@ -323,7 +314,7 @@ func (r *BackupRoutine) ToModel(
 		RackList:         r.RackList,
 		PartitionList:    r.PartitionList,
 		NodeList:         r.NodeList,
-		FilterExpression: r.FilterExpression,
+		FilterExpression: withoutWhitespace(r.FilterExpression),
 		Disabled:         r.Disabled,
 	}, nil
 }
@@ -347,10 +338,6 @@ func (r *BackupRoutine) validateRacks(cluster *model.AerospikeCluster) error {
 }
 
 func validateFileLimit(policy *model.BackupPolicy, storage model.Storage) error {
-	if storage == nil || policy == nil {
-		return nil
-	}
-
 	// Skip this check for the local storage.
 	if _, ok := storage.(*model.LocalStorage); ok {
 		return nil

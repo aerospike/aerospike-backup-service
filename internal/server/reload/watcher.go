@@ -5,7 +5,6 @@ import (
 	"context"
 	"log/slog"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/aerospike/aerospike-backup-service/v3/internal/attr"
@@ -35,8 +34,6 @@ type watcher struct {
 	interval time.Duration
 	onChange func(ctx context.Context) error
 	last     fingerprint
-
-	startOnce sync.Once
 }
 
 // New returns a Watcher that polls path every interval and calls onChange when the file changes.
@@ -57,25 +54,19 @@ func New(path string, interval time.Duration, onChange func(ctx context.Context)
 }
 
 // Start begins polling in a background goroutine until ctx is canceled.
-// It is safe to call more than once; later calls are ignored.
 func (w *watcher) Start(ctx context.Context) {
-	w.startOnce.Do(func() {
-		go w.loop(ctx)
-	})
-}
-
-func (w *watcher) loop(ctx context.Context) {
 	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			w.poll(ctx)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				w.poll(ctx)
+			}
 		}
-	}
+	}()
 }
 
 func (w *watcher) poll(ctx context.Context) {

@@ -58,7 +58,6 @@ func TestClusterTLSResolverSkipsResolverWhenNothingToResolve(t *testing.T) {
 		cluster *model.AerospikeCluster
 		want    model.TLS
 	}{
-		"nil cluster":    {cluster: nil, want: model.TLS{}},
 		"no TLS block":   {cluster: &model.AerospikeCluster{ClusterLabel: "test-cluster"}, want: model.TLS{}},
 		"empty password": {cluster: clusterWithTLS(&withCAFile, nil), want: withCAFile},
 		"no credentials": {cluster: &model.AerospikeCluster{TLS: &withCAFile}, want: withCAFile},

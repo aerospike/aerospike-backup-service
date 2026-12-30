@@ -18,11 +18,7 @@ var encryptionModes = []EncryptionMode{EncryptionModeNone, EncryptionModeAES128,
 
 // Validate checks that the encryption mode is supported.
 func (m EncryptionMode) Validate() error {
-	if _, ok := canonicalEnum(m, encryptionModes); ok {
-		return nil
-	}
-
-	return errValidationInvalidValue("mode", m, encryptionModes)
+	return validateEnum("mode", m, encryptionModes)
 }
 
 // ToModel converts the DTO encryption mode to the model type.

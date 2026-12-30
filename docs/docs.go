@@ -1910,9 +1910,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "conn-timeout": {
-                    "description": "The connection timeout in milliseconds.",
+                    "description": "The initial connection timeout in milliseconds; must be positive.",
                     "type": "integer",
                     "default": 30000,
+                    "minimum": 1,
                     "example": 5000
                 },
                 "credentials": {
@@ -1932,6 +1933,7 @@ const docTemplate = `{
                 "max-parallel-scans": {
                     "description": "Specifies the maximum number of parallel scans allowed across the cluster.\nThis property helps reduce the load on the cluster and is shared among all backups using the cluster.\nDefault: unlimited.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 100
                 },
@@ -1941,6 +1943,7 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "seed-nodes": {
@@ -2090,6 +2093,20 @@ const docTemplate = `{
             "description": "BackupCommonConfig represents service-level backup settings.",
             "type": "object",
             "properties": {
+                "backup-mode": {
+                    "description": "Backup mode for the whole service instance (optional).\nAllowed values:\n* scan (default): the service scans the cluster and writes the backup data itself.\n* server: the Aerospike server writes the backup to S3 storage itself.\nChanging the mode requires a restart.",
+                    "default": "scan",
+                    "enum": [
+                        "scan",
+                        "server"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.BackupMode"
+                        }
+                    ],
+                    "x-nullable": true
+                },
                 "schedule-timezone": {
                     "description": "Timezone for evaluating backup cron expressions (optional).\nAccepted values: UTC (default), Local, or any IANA timezone name resolvable\nby Go's time.LoadLocation (for example, America/New_York or Japan).\nKeywords UTC and Local are case-insensitive; IANA names are case-sensitive.\nPrefer canonical Area/Location names: legacy aliases such as EST resolve as\nfixed UTC-5 with no DST, which is rarely what \"Eastern Time\" is meant to be.\nChanging this service-level default requires a restart.",
                     "type": "string",
@@ -2108,6 +2125,20 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BackupConsistency": {
+            "description": "BackupConsistency is how consistent a server-side backup must be.",
+            "type": "string",
+            "enum": [
+                "strict",
+                "best-effort",
+                "fuzzy"
+            ],
+            "x-enum-varnames": [
+                "BackupConsistencyStrict",
+                "BackupConsistencyBestEffort",
+                "BackupConsistencyFuzzy"
+            ]
+        },
         "dto.BackupDetails": {
             "description": "BackupDetails contains information about a finished backup.",
             "type": "object",
@@ -2121,6 +2152,16 @@ const docTemplate = `{
                 "compression": {
                     "description": "Compression specifies the compression mode used for the backup (ZSTD or NONE).",
                     "type": "string"
+                },
+                "consistency": {
+                    "description": "The consistency the server-side backup achieved: strict, or fuzzy for a base scan only. A\nfuzzy backup restores only in restore mode fuzzy.",
+                    "type": "string",
+                    "enum": [
+                        "strict",
+                        "fuzzy"
+                    ],
+                    "x-backup-mode": "server",
+                    "example": "strict"
                 },
                 "created": {
                     "description": "The backup time in the ISO 8601 format.",
@@ -2168,7 +2209,7 @@ const docTemplate = `{
                     "example": "testNamespace"
                 },
                 "record-count": {
-                    "description": "The total number of records backed up.",
+                    "description": "The total number of records backed up.\nAn estimate for server-side backups.",
                     "type": "integer",
                     "format": "int64",
                     "example": 100
@@ -2201,6 +2242,18 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.BackupMode": {
+            "description": "BackupMode selects how the whole service instance backs up and restores data.",
+            "type": "string",
+            "enum": [
+                "scan",
+                "server"
+            ],
+            "x-enum-varnames": [
+                "BackupModeScan",
+                "BackupModeServer"
+            ]
+        },
         "dto.BackupPolicy": {
             "description": "BackupPolicy represents a scheduled backup policy.",
             "type": "object",
@@ -2208,13 +2261,15 @@ const docTemplate = `{
                 "bandwidth": {
                     "description": "Throttles backup write speed to a maximum of the specified bandwidth in MiB/s.\nDefault is no limit.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 10000
                 },
                 "compact": {
                     "description": "If set to true, base-64 encoding is not applied to BLOBs (Bytes, HLL, RawMap, RawList), resulting in smaller backup files.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "compression": {
                     "description": "Compression details (algorithm and mode). Default is no compression.\nEnabling compression reduces storage and network usage, but increases CPU usage during the backup.\nDepending on the system configuration, compression may improve or degrade overall performance.",
@@ -2222,7 +2277,8 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.CompressionPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "concurrent-incremental": {
                     "description": "Allows incremental backups to run concurrently.\nWhen false (default), incremental backups are skipped if another backup for same routine is in progress.",
@@ -2230,18 +2286,36 @@ const docTemplate = `{
                     "default": false,
                     "x-nullable": true
                 },
+                "consistency": {
+                    "description": "How consistent the backup must be. When it is not set, the server makes a strict backup.\n* strict: every record as of one point in time. The backup fails on any error, and takes\n  about 40 seconds or longer, even for a small namespace.\n* best-effort: a strict backup that is kept as a fuzzy one when it fails after the base scan\n  is complete on every node.\n* fuzzy: the base scan only, each record as of when it was read.",
+                    "enum": [
+                        "strict",
+                        "best-effort",
+                        "fuzzy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.BackupConsistency"
+                        }
+                    ],
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "strict"
+                },
                 "encryption": {
                     "description": "Encryption details (algorithm and key). Default is no encryption.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/dto.EncryptionPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "file-limit": {
                     "description": "File size limit (in MB) for the backup directory. If an .asb backup file crosses this size threshold,\na new backup file will be created.",
                     "type": "integer",
-                    "default": 250
+                    "default": 250,
+                    "x-backup-mode": "scan"
                 },
                 "incr-mode": {
                     "description": "The mode for incremental backups (optional, default is differential).",
@@ -2256,6 +2330,7 @@ const docTemplate = `{
                 "max-concurrent-nodes": {
                     "description": "Maximum number of concurrent requests to server nodes.\nDefault is to issue requests to all server nodes in parallel.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "no-indexes": {
@@ -2266,7 +2341,8 @@ const docTemplate = `{
                 "no-records": {
                     "description": "Do not back up any record data (metadata or bin data).",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "no-udfs": {
                     "description": "Do not back up any UDF modules.",
@@ -2274,21 +2350,21 @@ const docTemplate = `{
                     "default": false
                 },
                 "parallel": {
-                    "description": "Maximum number of scan calls to run in parallel. Each scan call processes a subset of the total\ndata partitions. The optimal value depends on hardware and network configuration.",
+                    "description": "Maximum number of scan calls to run in parallel. Each scan call processes a subset of the total\ndata partitions. The optimal value depends on hardware and network configuration.\nIn the server backup mode it is the number of scan threads on each node for each namespace. A\nroutine's namespaces are backed up at once, so a run takes ` + "`" + `parallel` + "`" + ` + ` + "`" + `parallel-write` + "`" + `\nthreads on each node for every namespace. The server refuses a namespace whose threads do not\nfit in its ` + "`" + `max-backup-threads` + "`" + ` setting beside the backups already running, and that\nnamespace's backup fails.",
                     "type": "integer",
                     "default": 8,
                     "minimum": 1,
                     "example": 1
                 },
                 "parallel-write": {
-                    "description": "Maximum number of threads to use for writing backup files. If not specified, same values as ` + "`" + `parallel` + "`" + ` is used.",
+                    "description": "Maximum number of threads to use for writing backup files. If not specified, same values as ` + "`" + `parallel` + "`" + ` is used.\nIn the server backup mode it is the number of upload threads on each node for each namespace,\nand when it is not set the server uses its own default, whatever ` + "`" + `parallel` + "`" + ` is.",
                     "type": "integer",
                     "default": 8,
                     "minimum": 1,
                     "example": 1
                 },
                 "records-per-second": {
-                    "description": "Limits the number of records returned per second (RPS).\nDefault is no limit.",
+                    "description": "Limits the number of records returned per second (RPS).\nDefault is no limit.\nIn the server backup mode the limit applies to each node and each namespace, not to the cluster.",
                     "type": "integer",
                     "x-nullable": true,
                     "example": 1000
@@ -2307,27 +2383,32 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.RetryPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "sealed": {
                     "description": "Sealed determines whether backup should include keys updated during the backup process.\nWhen true, the backup contains only records that last modified before backup started.\nWhen false (default), records updated during backup might be included in the backup, but it's not guaranteed.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "socket-timeout": {
                     "description": "Socket timeout in milliseconds. If this value is 0, it is set to total-timeout.\nIf both are 0, there is no socket idle time limit.",
                     "type": "integer",
-                    "default": 600000
+                    "default": 600000,
+                    "x-backup-mode": "scan"
                 },
                 "total-timeout": {
                     "description": "Total socket timeout in milliseconds. Default is 0, that is, no timeout.",
                     "type": "integer",
-                    "default": 0
+                    "default": 0,
+                    "x-backup-mode": "scan"
                 },
                 "use-scan-compression": {
                     "description": "Enables built-in compression during scan operation.\nValid for Aerospike Server Enterprise Edition only.",
                     "type": "boolean",
                     "default": false,
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "with-cluster-configuration": {
@@ -2400,11 +2481,13 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "partition-list": {
                     "description": "PartitionList defines the list of partitions to include in the backup.\nThe format supports individual partitions or ranges.\n- A range is specified as \"\u003cstart\u003e-\u003ccount\u003e\" (e.g., \"100-50\" backs up 50 partitions starting from 100).\n- A single partition is specified as a number (e.g., \"0\").\nMultiple entries can be comma-separated: e.g., \"0,100,200,300,400,500\".\nBy default, all partitions (0 to 4095) are backed up.\nMutually exclusive with node-list and rack-list in this routine,\nand also mutually exclusive with the cluster's prefer-racks setting.",
                     "type": "string",
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "rack-list": {
@@ -2413,6 +2496,7 @@ const docTemplate = `{
                     "items": {
                         "type": "integer"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "schedule-timezone": {
@@ -2880,7 +2964,8 @@ const docTemplate = `{
                 },
                 "pipeline": {
                     "description": "The number of records that have been read from the source, but not yet written to the destination.\nThis metric helps identify bottlenecks:\n- If Pipeline is zero or fluctuates near zero, it means the destination is consuming data\n  faster than the source can read.\n- If Pipeline grows large, it indicates that the source is producing data faster\n  than the destination can consume.",
-                    "type": "integer"
+                    "type": "integer",
+                    "x-backup-mode": "scan"
                 },
                 "records-per-second": {
                     "description": "Current speed as the number of records processed by Aerospike per second.",
@@ -2996,7 +3081,7 @@ const docTemplate = `{
                     "example": 10
                 },
                 "skipped-records": {
-                    "description": "The number of records dropped because they didn't contain any of the\nselected bins or didn't belong to any of the selected sets.",
+                    "description": "The number of records dropped because they didn't contain any of the\nselected bins, didn't belong to any of the selected sets or didn't match the filter\nexpression.",
                     "type": "integer",
                     "format": "int64",
                     "example": 4
@@ -3023,6 +3108,18 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.RestoreMode": {
+            "description": "RestoreMode selects how the server restores a server-side backup.",
+            "type": "string",
+            "enum": [
+                "strict",
+                "fuzzy"
+            ],
+            "x-enum-varnames": [
+                "RestoreModeStrict",
+                "RestoreModeFuzzy"
+            ]
+        },
         "dto.RestoreNamespace": {
             "description": "RestoreNamespace specifies an alternative namespace name for the restore operation. Only a single namespace can be remapped per restore.",
             "type": "object",
@@ -3047,9 +3144,16 @@ const docTemplate = `{
             "description": "RestorePolicy represents a policy for the restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 50000
                 },
@@ -3057,6 +3161,7 @@ const docTemplate = `{
                     "description": "The max allowed number of records per an async batch write call.\nOnly applicable when using batch writes.",
                     "type": "integer",
                     "default": 128,
+                    "x-backup-mode": "scan",
                     "example": 32
                 },
                 "bin-list": {
@@ -3065,6 +3170,7 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": [
                         "bin1",
@@ -3077,12 +3183,14 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.RestoreCompressionPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "disable-batch-writes": {
                     "description": "Disables the use of batch writes when restoring records to the Aerospike cluster.\nBy default, the cluster is checked for batch write support.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "encryption": {
                     "description": "Encryption details (algorithm and key). Default is no encryption.",
@@ -3090,7 +3198,8 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.EncryptionPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "extra-ttl": {
                     "description": "Amount of extra time-to-live to add to records that have expirable void-times.\nMust be set in seconds.",
@@ -3098,11 +3207,49 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
+                },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
                     "default": 128,
+                    "x-backup-mode": "scan",
                     "example": 32
+                },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
+                },
+                "mode": {
+                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
+                    "enum": [
+                        "strict",
+                        "fuzzy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.RestoreMode"
+                        }
+                    ],
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "strict"
                 },
                 "namespace": {
                     "description": "Namespace optionally specifies an alternative namespace name for the restore operation.\nBy default, the data is restored to the namespace from which it was taken.\nOnly a single namespace can be remapped: the restore must contain exactly one namespace,\nequal to ` + "`" + `source` + "`" + `, otherwise it is rejected. For a restore by path, point\n` + "`" + `backup-data-path` + "`" + ` at a single namespace's backup. For a point-in-time restore, the\nroutine must back up a single namespace.",
@@ -3110,12 +3257,14 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.RestoreNamespace"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "no-generation": {
                     "description": "Records from backups take precedence. This option disables the generation check.\nWith this option, records from the backup always overwrite records that already exist in\nthe namespace, regardless of generation numbers.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "no-indexes": {
                     "description": "Do not restore any secondary index definitions.",
@@ -3125,7 +3274,8 @@ const docTemplate = `{
                 "no-records": {
                     "description": "Do not restore any record data (metadata or bin data).\nBy default, record data, secondary index definitions, and UDF modules will be restored.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "no-udfs": {
                     "description": "Do not restore any UDF modules.",
@@ -3133,7 +3283,7 @@ const docTemplate = `{
                     "default": false
                 },
                 "parallel": {
-                    "description": "The number of concurrent record readers from backup files.\nThis value controls the level of parallelism used by the backup service when\nreading backup files.\nThe optimal value depends on hardware and network configuration.",
+                    "description": "The number of concurrent record readers from backup files.\nThis value controls the level of parallelism used by the backup service when\nreading backup files.\nThe optimal value depends on hardware and network configuration.\nIn the server backup mode it is the number of restore threads on each node.",
                     "type": "integer",
                     "default": 8,
                     "example": 8
@@ -3141,10 +3291,11 @@ const docTemplate = `{
                 "replace": {
                     "description": "Replace records. This controls how records from the backup overwrite existing records in\nthe namespace. By default, restoring a record from a backup only replaces the bins\ncontained in the backup; all other bins of an existing record remain untouched.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "retry-policy": {
-                    "description": "Configuration of retries for each restore write operation.\nIf nil, the default policy is used (5 retries, starting with a two-second delay that doubles between attempts).",
+                    "description": "Configuration of retries for each restore write operation.\nIf nil, the default policy is used (5 retries, starting with a two-second delay that doubles between attempts).\nRejected for server-side backup in strict mode.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/dto.RetryPolicy"
@@ -3152,7 +3303,7 @@ const docTemplate = `{
                     ]
                 },
                 "set-list": {
-                    "description": "The sets to restore (optional, an empty list implies restoring all sets).",
+                    "description": "The sets to restore (optional, an empty list implies restoring all sets).\nWhen mode is strict the namespace is cleared first, so the sets left out of the list are\ndeleted. Use mode fuzzy to restore some sets and keep the rest.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -3167,16 +3318,18 @@ const docTemplate = `{
                     "description": "Timeout (ms) for Aerospike commands to write records, create indexes and create UDFs.\nSocket timeout in milliseconds. If this value is 0, it is set to total-timeout.\nIf both are 0, there is no socket idle time limit.",
                     "type": "integer",
                     "default": 600000,
+                    "x-backup-mode": "scan",
                     "example": 1000
                 },
                 "total-timeout": {
                     "description": "Total socket timeout in milliseconds. Default is 0, that is, no timeout.",
                     "type": "integer",
                     "default": 0,
+                    "x-backup-mode": "scan",
                     "example": 2000
                 },
                 "tps": {
-                    "description": "Throttles read operations from the backup file(s) to not exceed the given number of transactions per second.\nDefault: no limit.",
+                    "description": "Throttles read operations from the backup file(s) to not exceed the given number of transactions per second.\nDefault: no limit.\nIn the server backup mode the limit applies to each node, not to the cluster.",
                     "type": "integer",
                     "x-nullable": true,
                     "example": 4000
@@ -3184,7 +3337,8 @@ const docTemplate = `{
                 "unique": {
                     "description": "Existing records take precedence. With this option, only records that do not exist in\nthe namespace are restored, regardless of generation numbers. If a record exists in\nthe namespace, the record from the backup is ignored.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 }
             }
         },
@@ -3272,7 +3426,8 @@ const docTemplate = `{
                 "disable-reordering": {
                     "description": "Disable reverse order of incremental backups optimisation.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "policy": {
                     "description": "Restore policy to use in the operation.",
@@ -3384,9 +3539,23 @@ const docTemplate = `{
                     "description": "LastFull: the time of the last successful full backup.\nA nil value indicates that there has never been a full backup.",
                     "type": "string"
                 },
+                "last-full-jobs": {
+                    "description": "LastFullJobs: the server jobs of the last finished full backup, one per namespace whose job\nreported its status, whether it succeeded or not. Reported only in the server backup mode.\nThe list is kept in memory, so it is empty after a restart until a full backup finishes.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ServerBackupJob"
+                    }
+                },
                 "last-incremental": {
                     "description": "LastIncremental: the time of the last successful incremental backup.\nA nil value indicates that there has never been an incremental backup.",
                     "type": "string"
+                },
+                "last-incremental-jobs": {
+                    "description": "LastIncrementalJobs: the same for the last finished incremental backup.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ServerBackupJob"
+                    }
                 },
                 "next-full": {
                     "description": "NextFull: the time of the next scheduled full backup.",
@@ -3403,7 +3572,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "done-records": {
-                    "description": "The number of records that have been successfully done.",
+                    "description": "The number of records that have been successfully backed up so far.\nFor a server-side backup, the count can exceed the number of distinct records.",
                     "type": "integer",
                     "example": 50
                 },
@@ -3422,7 +3591,7 @@ const docTemplate = `{
                     "example": "2006-01-02T15:04:05Z07:00"
                 },
                 "metrics": {
-                    "description": "Metrics provides real-time information about data flow performance.",
+                    "description": "Metrics provides real-time information about data flow performance.\nA server-side backup shows the rates the server last reported.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/dto.Metrics"
@@ -3434,14 +3603,23 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 50
                 },
+                "server-jobs": {
+                    "description": "The server jobs of a running server-side backup, in the order of their namespaces: one per\nnamespace whose job has reported its status, each as the server last reported it.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dto.ServerBackupJob"
+                    },
+                    "x-backup-mode": "server"
+                },
                 "start-time": {
                     "description": "The time when the operation started.",
                     "type": "string",
                     "example": "2006-01-02T15:04:05Z07:00"
                 },
                 "total-records": {
-                    "description": "The total number of records to be processed.",
+                    "description": "The total number of records to be processed.\nZero for a server-side backup, whose progress the server reports only as a percentage.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "example": 100
                 }
             }
@@ -3497,6 +3675,7 @@ const docTemplate = `{
                     "type": "integer",
                     "default": 52428800,
                     "minimum": 5242880,
+                    "x-backup-mode": "scan",
                     "x-nullable": true
                 },
                 "path": {
@@ -3556,7 +3735,8 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.S3StorageClass"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 }
             }
         },
@@ -3654,9 +3834,10 @@ const docTemplate = `{
                     "example": 8080
                 },
                 "timeout": {
-                    "description": "Timeout in milliseconds.",
+                    "description": "Timeout in milliseconds; must be positive.",
                     "type": "integer",
-                    "default": 1000
+                    "default": 1000,
+                    "minimum": 1
                 }
             }
         },
@@ -3688,12 +3869,82 @@ const docTemplate = `{
                 }
             }
         },
+        "dto.ServerBackupJob": {
+            "description": "ServerBackupJob is a server-side backup job of one namespace, as the server last reported it.",
+            "type": "object",
+            "properties": {
+                "abort-origin": {
+                    "description": "What aborted the job, passed on as the server names it: operator for a request to abort,\nserver for a failure on a node, cluster for a cluster event.",
+                    "type": "string",
+                    "example": "operator"
+                },
+                "bytes-backed-up": {
+                    "description": "The number of bytes backed up.",
+                    "type": "integer",
+                    "example": 1048576
+                },
+                "consistency": {
+                    "description": "The consistency the backup achieved: strict, or fuzzy for a base scan only. Reported once\nthe backup commits.",
+                    "type": "string",
+                    "enum": [
+                        "strict",
+                        "fuzzy"
+                    ],
+                    "example": "strict"
+                },
+                "error-reason": {
+                    "description": "Why the job failed or was aborted, as the server reports it.",
+                    "type": "string",
+                    "example": "S3 PUT failed: 403 Forbidden"
+                },
+                "fallback-reason": {
+                    "description": "Why a best-effort backup fell back to fuzzy, as the server reports it.",
+                    "type": "string",
+                    "example": "node bb9020011ac4202 failed"
+                },
+                "finish-time": {
+                    "description": "The time the job finished.",
+                    "type": "string",
+                    "example": "2006-01-02T15:04:05Z07:00"
+                },
+                "job-id": {
+                    "description": "The server's job id.",
+                    "type": "string",
+                    "example": "261103T101500-0a1b"
+                },
+                "namespace": {
+                    "description": "The namespace the job backed up.",
+                    "type": "string",
+                    "example": "test"
+                },
+                "records-backed-up": {
+                    "description": "The number of records backed up.",
+                    "type": "integer",
+                    "example": 1000
+                },
+                "records-read-failed": {
+                    "description": "The number of records the server could not read. When it is above zero the backup lacks\nthose records, even if the job's state is COMPLETE.",
+                    "type": "integer",
+                    "example": 0
+                },
+                "start-time": {
+                    "description": "The time the job started.",
+                    "type": "string",
+                    "example": "2006-01-02T15:04:05Z07:00"
+                },
+                "state": {
+                    "description": "The job state across the cluster's nodes, as last reported. While the job runs it is the\nstate of the node furthest behind, such as BASE_SCAN_ACTIVE, ABORTING while a failure or an\nabort settles on every node, or UNKNOWN for a state the service does not know. It ends as\nCOMPLETE, FAILED or ABORTED. A job that stopped reporting keeps its last state.",
+                    "type": "string",
+                    "example": "COMPLETE"
+                }
+            }
+        },
         "dto.ServerConfigHTTP": {
             "description": "ServerConfigHTTP represents the service's HTTP server configuration.",
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -3749,7 +4000,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "address": {
-                    "description": "The address to listen on.",
+                    "description": "The address to listen on. An IPv6 address is given without brackets.",
                     "type": "string",
                     "default": "0.0.0.0",
                     "example": "0.0.0.0"
@@ -3992,7 +4243,7 @@ const docTemplate = `{
                     "example": "example.com"
                 },
                 "protocols": {
-                    "description": "TLS protocol selection criteria. This format is the same as Apache's SSL Protocol.\nEmpty by default, which leaves the choice to Go and negotiates TLS 1.2 or 1.3.\nSetting a single version pins both the minimum and the maximum to it.",
+                    "description": "Space-separated TLS versions to allow: TLSv1.2, TLSv1.3 or both.\nEmpty by default, which negotiates TLS 1.3 and falls back to TLS 1.2.\nTLSv1.3 requires TLS 1.3; TLSv1.2 pins TLS 1.2.",
                     "type": "string",
                     "x-nullable": true
                 }
@@ -4042,9 +4293,16 @@ const docTemplate = `{
             "description": "TimestampRestorePolicy represents a policy for the point-in-time restore operation.",
             "type": "object",
             "properties": {
+                "apply-metadata-last": {
+                    "description": "Create the secondary indexes and UDF modules after the records instead of before.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "bandwidth": {
                     "description": "Throttles read operations from the backup file(s) to not exceed the given I/O bandwidth in MiB/s.\nDefault: no limit.",
                     "type": "integer",
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": 50000
                 },
@@ -4052,6 +4310,7 @@ const docTemplate = `{
                     "description": "The max allowed number of records per an async batch write call.\nOnly applicable when using batch writes.",
                     "type": "integer",
                     "default": 128,
+                    "x-backup-mode": "scan",
                     "example": 32
                 },
                 "bin-list": {
@@ -4060,6 +4319,7 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     },
+                    "x-backup-mode": "scan",
                     "x-nullable": true,
                     "example": [
                         "bin1",
@@ -4069,7 +4329,8 @@ const docTemplate = `{
                 "disable-batch-writes": {
                     "description": "Disables the use of batch writes when restoring records to the Aerospike cluster.\nBy default, the cluster is checked for batch write support.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "encryption": {
                     "description": "Encryption details (algorithm and key). Default is no encryption.",
@@ -4077,7 +4338,8 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.EncryptionPolicy"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "extra-ttl": {
                     "description": "Amount of extra time-to-live to add to records that have expirable void-times.\nMust be set in seconds.",
@@ -4085,11 +4347,49 @@ const docTemplate = `{
                     "default": 0,
                     "example": 86400
                 },
+                "filter-exp": {
+                    "description": "Base64 encoded filter expression: a record is restored at its newest backed-up version that\nmatches the expression, or not at all. When mode is strict the namespace is cleared first,\nso the records left out are deleted.",
+                    "type": "string",
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "kwOTUQKjYWdlGQ=="
+                },
+                "ignore-record-error": {
+                    "description": "Continue the restore when a record fails to write. The failed records are counted\nas ` + "`" + `ignored-records` + "`" + `.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "boolean",
+                    "x-backup-mode": "server",
+                    "x-nullable": true
+                },
                 "max-async-batches": {
                     "description": "The max number of outstanding async record batch write calls at a time.",
                     "type": "integer",
                     "default": 128,
+                    "x-backup-mode": "scan",
                     "example": 32
+                },
+                "max-inflight": {
+                    "description": "The maximum number of outstanding writes on each node, from 1 to 100000.\nIf nil, the server default applies.\nOnly for a server-side restore in fuzzy mode.",
+                    "type": "integer",
+                    "maximum": 100000,
+                    "minimum": 1,
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": 1000
+                },
+                "mode": {
+                    "description": "How the server restores a server-side backup. Required when the service's backup-mode is\nserver, and not allowed otherwise.\n* strict: the namespace is taken from clients, cleared and loaded from the backups, so it\n  holds exactly the backed-up data. Every record the namespace held is deleted. It restores\n  strict backups only, and by path only a full backup.\n* fuzzy: the backed-up records are written into the live namespace, which clients keep\n  using, as a scan restore writes them by default. A record the namespace also holds is\n  updated only when its generation is lower than the backup copy's, and its bins the backup\n  copy lacks stay. Records only the namespace holds stay.",
+                    "enum": [
+                        "strict",
+                        "fuzzy"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/dto.RestoreMode"
+                        }
+                    ],
+                    "x-backup-mode": "server",
+                    "x-nullable": true,
+                    "example": "strict"
                 },
                 "namespace": {
                     "description": "Namespace optionally specifies an alternative namespace name for the restore operation.\nBy default, the data is restored to the namespace from which it was taken.\nOnly a single namespace can be remapped: the restore must contain exactly one namespace,\nequal to ` + "`" + `source` + "`" + `, otherwise it is rejected. For a restore by path, point\n` + "`" + `backup-data-path` + "`" + ` at a single namespace's backup. For a point-in-time restore, the\nroutine must back up a single namespace.",
@@ -4097,12 +4397,14 @@ const docTemplate = `{
                         {
                             "$ref": "#/definitions/dto.RestoreNamespace"
                         }
-                    ]
+                    ],
+                    "x-backup-mode": "scan"
                 },
                 "no-generation": {
                     "description": "Records from backups take precedence. This option disables the generation check.\nWith this option, records from the backup always overwrite records that already exist in\nthe namespace, regardless of generation numbers.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "no-indexes": {
                     "description": "Do not restore any secondary index definitions.",
@@ -4112,7 +4414,8 @@ const docTemplate = `{
                 "no-records": {
                     "description": "Do not restore any record data (metadata or bin data).\nBy default, record data, secondary index definitions, and UDF modules will be restored.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "no-udfs": {
                     "description": "Do not restore any UDF modules.",
@@ -4120,7 +4423,7 @@ const docTemplate = `{
                     "default": false
                 },
                 "parallel": {
-                    "description": "The number of concurrent record readers from backup files.\nThis value controls the level of parallelism used by the backup service when\nreading backup files.\nThe optimal value depends on hardware and network configuration.",
+                    "description": "The number of concurrent record readers from backup files.\nThis value controls the level of parallelism used by the backup service when\nreading backup files.\nThe optimal value depends on hardware and network configuration.\nIn the server backup mode it is the number of restore threads on each node.",
                     "type": "integer",
                     "default": 8,
                     "example": 8
@@ -4128,10 +4431,11 @@ const docTemplate = `{
                 "replace": {
                     "description": "Replace records. This controls how records from the backup overwrite existing records in\nthe namespace. By default, restoring a record from a backup only replaces the bins\ncontained in the backup; all other bins of an existing record remain untouched.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 },
                 "retry-policy": {
-                    "description": "Configuration of retries for each restore write operation.\nIf nil, the default policy is used (5 retries, starting with a two-second delay that doubles between attempts).",
+                    "description": "Configuration of retries for each restore write operation.\nIf nil, the default policy is used (5 retries, starting with a two-second delay that doubles between attempts).\nRejected for server-side backup in strict mode.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/dto.RetryPolicy"
@@ -4139,7 +4443,7 @@ const docTemplate = `{
                     ]
                 },
                 "set-list": {
-                    "description": "The sets to restore (optional, an empty list implies restoring all sets).",
+                    "description": "The sets to restore (optional, an empty list implies restoring all sets).\nWhen mode is strict the namespace is cleared first, so the sets left out of the list are\ndeleted. Use mode fuzzy to restore some sets and keep the rest.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4154,16 +4458,18 @@ const docTemplate = `{
                     "description": "Timeout (ms) for Aerospike commands to write records, create indexes and create UDFs.\nSocket timeout in milliseconds. If this value is 0, it is set to total-timeout.\nIf both are 0, there is no socket idle time limit.",
                     "type": "integer",
                     "default": 600000,
+                    "x-backup-mode": "scan",
                     "example": 1000
                 },
                 "total-timeout": {
                     "description": "Total socket timeout in milliseconds. Default is 0, that is, no timeout.",
                     "type": "integer",
                     "default": 0,
+                    "x-backup-mode": "scan",
                     "example": 2000
                 },
                 "tps": {
-                    "description": "Throttles read operations from the backup file(s) to not exceed the given number of transactions per second.\nDefault: no limit.",
+                    "description": "Throttles read operations from the backup file(s) to not exceed the given number of transactions per second.\nDefault: no limit.\nIn the server backup mode the limit applies to each node, not to the cluster.",
                     "type": "integer",
                     "x-nullable": true,
                     "example": 4000
@@ -4171,7 +4477,8 @@ const docTemplate = `{
                 "unique": {
                     "description": "Existing records take precedence. With this option, only records that do not exist in\nthe namespace are restored, regardless of generation numbers. If a record exists in\nthe namespace, the record from the backup is ignored.",
                     "type": "boolean",
-                    "default": false
+                    "default": false,
+                    "x-backup-mode": "scan"
                 }
             }
         },
@@ -4202,7 +4509,7 @@ const docTemplate = `{
 
 // SwaggerInfo holds exported Swagger Info so clients can modify it
 var SwaggerInfo = &swag.Spec{
-	Version:          "v3.7.1",
+	Version:          "v3.8.0",
 	Host:             "",
 	BasePath:         "",
 	Schemes:          []string{},

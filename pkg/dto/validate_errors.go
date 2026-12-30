@@ -36,11 +36,11 @@ func errValidationNotFound(field, value string) error {
 	return fmt.Errorf("%w: %s %q", errNotFound, field, value)
 }
 
-func errValidationNonPositive[T ~int | ~int8 | ~int16 | ~int32 | ~int64](field string, value T) error {
+func errValidationNonPositive[T signed](field string, value T) error {
 	return fmt.Errorf("%w: %q %d invalid, should be positive number", errNonPositive, field, value)
 }
 
-func errValidationNegative[T ~int | ~int8 | ~int16 | ~int32 | ~int64](field string, value T) error {
+func errValidationNegative[T signed](field string, value T) error {
 	return fmt.Errorf("%w: %q %d invalid, should not be negative number", errNegative, field, value)
 }
 

@@ -44,6 +44,7 @@ func TestBackupPolicyConversionIsLossless(t *testing.T) {
 		Compact:            &compact,
 		MaxConcurrentNodes: new(3),
 		UseCompression:     new(true),
+		Consistency:        BackupConsistencyBestEffort,
 	}
 
 	model := original.ToModel()
@@ -172,6 +173,16 @@ func TestBackupPolicy_Validate(t *testing.T) {
 			name:        "encryption without mode",
 			policy:      &BackupPolicy{EncryptionPolicy: &EncryptionPolicy{KeyFile: "key"}},
 			expectedErr: "invalid encryption policy: empty field validation error: \"mode\" required",
+		},
+		{
+			name:   "fuzzy consistency",
+			policy: &BackupPolicy{Consistency: BackupConsistencyFuzzy},
+		},
+		{
+			name:   "unknown consistency",
+			policy: &BackupPolicy{Consistency: "eventual"},
+			expectedErr: "invalid value validation error: 'eventual' is not a valid consistency. " +
+				"Allowed values: [strict best-effort fuzzy]",
 		},
 		{
 			name:        "nil policy",

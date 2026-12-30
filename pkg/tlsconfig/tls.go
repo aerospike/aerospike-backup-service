@@ -19,7 +19,7 @@ import (
 
 var protocolMap = map[string]uint16{
 	"TLSv1.2": tls.VersionTLS12,
-	// "TLSv1.3": tls.VersionTLS13, //uncomment when server supports 1.3
+	"TLSv1.3": tls.VersionTLS13,
 }
 
 var cipherSuiteMap = func() map[string]uint16 {
@@ -35,10 +35,6 @@ var cipherSuiteMap = func() map[string]uint16 {
 
 // NewTLSConfig creates a tls.Config from the provided model TLS struct.
 func NewTLSConfig(t *model.TLS) (*tls.Config, error) {
-	if t == nil {
-		return nil, nil // If no TLS config is provided, return nil.
-	}
-
 	// Create the CA certificate pool.
 	rootCAs, err := loadCertPool(t.CAFile, t.CAPath)
 	if err != nil {
@@ -208,17 +204,8 @@ func parseProtocols(protocols string) (minVersion, maxVersion uint16, err error)
 		if !ok {
 			return 0, 0, fmt.Errorf("unsupported TLS protocol: %s", vStr)
 		}
-		if version < minVersion {
-			minVersion = version
-		}
-		if version > maxVersion {
-			maxVersion = version
-		}
-	}
-
-	// If only one version is specified, it serves as both minVersion and maxVersion.
-	if len(versionStrs) == 1 {
-		maxVersion = minVersion
+		minVersion = min(minVersion, version)
+		maxVersion = max(maxVersion, version)
 	}
 
 	return minVersion, maxVersion, nil
