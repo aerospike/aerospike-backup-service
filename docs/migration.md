@@ -49,7 +49,7 @@ Upgrade notes and breaking changes between releases. For a terser, dated list of
   |---------|----------|------------|
   | `conn-timeout` of a cluster | `0` or less | Remove it to use the default, or set a positive value. |
   | `timeout` of a secret agent | `0` | Remove it to use the default, or set a positive value. |
-  | `partition-list` | Spaces, signs, or leading zeros in the start of a range, such as `0, 100`, `+5` or `05-10` | Write `0,100`, `5` or `5-10`. Backups with such a list already failed. |
+  | `partition-list` | Spaces, signs, or leading zeros in a range, such as `0, 100`, `+5`, `05-10` or `5-010` | Write `0,100`, `5` or `5-10`. Backups with such a list already failed. |
   | `set-list` | Names over 63 bytes, invalid UTF-8, `,`, `;`, <code>&#124;</code> or a control character | Remove the name. To back up a set whose name has one of these characters, leave out `set-list`. |
   | `bin-list` | Names over 15 bytes, invalid UTF-8, `,`, `;`, <code>&#124;</code> or a control character | Remove the name. To back up a bin whose name has one of these characters, leave out `bin-list`. |
   | Routine name | `;`, <code>&#124;</code> or a line break | Rename the routine. Its existing backups stay in the folder of the old name. |
@@ -57,6 +57,16 @@ Upgrade notes and breaking changes between releases. For a terser, dated list of
 
   Earlier versions used the default in place of `conn-timeout: 0` for scheduled and on-demand backups. Those backups now
   also apply other settings that are explicitly `0` or `false`, so check that such values are intended.
+
+- **IPv6 listener addresses are given without brackets** — the service does not start when the `address` of
+  `service.http` or `service.https` has brackets. Earlier versions accepted only the bracketed form.
+
+  When you upgrade, remove the brackets: `[::]` becomes `::`, and `[::1]` becomes `::1`. IPv4 addresses and the
+  default are not affected.
+
+- **Backups of Aerospike 8.2.1 or later cannot be restored by earlier versions** — this applies to every backup that
+  v3.8 takes from such a cluster, even if it stores no vectors. If you roll back to v3.7, keep a v3.8 instance to
+  restore those backups.
 
 ## v3.6 -> v3.7
 

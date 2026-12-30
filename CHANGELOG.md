@@ -53,6 +53,9 @@ Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag
     or in S3 settings.
 
   See the [migration guide](docs/migration.md#v37---v38).
+- **Breaking:** an IPv6 `address` of the HTTP or HTTPS listener is given without brackets, such as `::1`. The service
+  does not start with a bracketed one, such as `[::1]`, which was the only form that worked before. See the
+  [migration guide](docs/migration.md#v37---v38).
 - Backups and restores stop retrying on errors that are certain to repeat, such as a missing role or a record that is
   too big, instead of using up every attempt.
 - In the Docker image, the service binary is owned by root, so the service user cannot overwrite it.
@@ -73,7 +76,6 @@ Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag
 - An unreachable cluster no longer delays service startup or configuration requests while its namespaces are checked.
 - A restore could miss that a backup was running on the same cluster when the two configurations were equal and set
   `conn-timeout`, `use-services-alternate` or `max-parallel-scans`.
-- The HTTP and HTTPS listeners accept an IPv6 `address`.
 - A wrong password for a legacy encrypted private key is always reported as a wrong password.
 
 ## [3.7.1] - 2026-10-05
