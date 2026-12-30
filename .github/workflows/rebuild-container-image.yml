@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       package_version: ${{ steps.metadata.outputs.PACKAGE_VERSION }}
+      docker_version: ${{ steps.metadata.outputs.DOCKER_VERSION }}
       go_version: ${{ steps.metadata.outputs.GO_VERSION }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
@@ -114,6 +115,7 @@ jobs:
 
           {
             echo "PACKAGE_VERSION=$PACKAGE_VERSION"
+            echo "DOCKER_VERSION=${PACKAGE_VERSION#v}"
             echo "GO_VERSION=$GO_VERSION"
           } >> "$GITHUB_OUTPUT"
 
@@ -142,8 +144,9 @@ jobs:
       image-name: aerospike-backup-service
       app-name: Aerospike Backup Service
       app-version: ${{ needs.prepare.outputs.package_version }}
-      # Version tag only: the major and `latest` moving tags are never emitted from a rebuild.
-      versions-override: ${{ needs.prepare.outputs.package_version }}
+      # Version tag only, without the leading `v` (as pre-release.yml does, so the tag is `3.7.1`,
+      # not `v3.7.1`): the major and `latest` moving tags are never emitted from a rebuild.
+      versions-override: ${{ needs.prepare.outputs.docker_version }}
       context: .
       file: Dockerfile
       build-args-json: >-
@@ -163,11 +166,13 @@ jobs:
       id-token: write
     uses: aerospike/shared-workflows/.github/workflows/reusable_create-release-bundle.yaml@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
     with:
-      gh-workflows-ref: v5.0.0
+      gh-workflows-ref: v5.1.0
       jf-project: ${{ vars.JF_PROJECT }}
       jf-bundle-name: aerospike-backup-service
       version: ${{ needs.prepare.outputs.package_version }}
       # Distinct bundle per rebuild; the original release bundle is promoted and immutable.
+      # jf-bundle-revision needs the v5.1.0 entrypoint script, so gh-workflows-ref must match the
+      # v5.1.0 sha in the `uses:` line (v5.0.0 rejects --revision).
       jf-bundle-revision: auto
       # The container build's build-NUMBER is github.run_number (see pre-release.yml).
       jf-build-names: aerospike-backup-service-container:${{ github.run_number }}
