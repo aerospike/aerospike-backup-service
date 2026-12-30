@@ -244,9 +244,15 @@ func (s *ServerBuildSuite) putObject(key string, body []byte) {
 // assertClusterConfiguration checks that GET /v1/retrieve/configuration returns the node's
 // configuration file.
 func (s *ServerBuildSuite) assertClusterConfiguration(e *env) {
+	s.Equal(serverConf, s.retrieveClusterConfiguration(e), "differs from the node's configuration file")
+}
+
+// retrieveClusterConfiguration returns the only configuration file that
+// GET /v1/retrieve/configuration archives, once the backup has stored it.
+func (s *ServerBuildSuite) retrieveClusterConfiguration(e *env) string {
 	retrieveURL := fmt.Sprintf("%s/v1/retrieve/configuration/%s/%d", e.baseURL, routineName, time.Now().UnixMilli())
 	var body []byte
-	// The node uploads its configuration file after the backup is listed.
+	// The configuration file is stored after the backup is listed.
 	ok := s.eventually(serverJobTimeout, pollInterval, func() bool {
 		var status int
 		status, body = s.do(e, http.MethodGet, retrieveURL, nil)
@@ -262,7 +268,8 @@ func (s *ServerBuildSuite) assertClusterConfiguration(e *env) {
 	content, err := io.ReadAll(file)
 	s.Require().NoError(err)
 	s.Require().NoError(file.Close())
-	s.Equal(serverConf, string(content), "%s differs from the node's configuration file", archive.File[0].Name)
+
+	return string(content)
 }
 
 // assertNoClusterConfiguration checks that the server backup at key under storagePath holds no
