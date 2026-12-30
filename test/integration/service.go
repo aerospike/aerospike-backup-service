@@ -120,8 +120,7 @@ func (s *Suite) baseConfig() *dto.Config {
 		},
 		AerospikeClusters: map[string]*dto.AerospikeCluster{
 			clusterName: {
-				SeedNodes:            []dto.SeedNode{s.seedNode},
-				UseServicesAlternate: new(true),
+				SeedNodes: []dto.SeedNode{s.seedNode},
 			},
 		},
 		Storage: map[string]*dto.Storage{

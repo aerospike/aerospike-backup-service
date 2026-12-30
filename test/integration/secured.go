@@ -482,7 +482,6 @@ func newClient(seed dto.SeedNode, user, password string) (*as.Client, error) {
 	policy.User = user
 	policy.Password = password
 	policy.Timeout = 2 * time.Second
-	policy.UseServicesAlternate = true
 
 	return as.NewClientWithPolicyAndHost(policy, as.NewHost(seed.HostName, int(seed.Port)))
 }

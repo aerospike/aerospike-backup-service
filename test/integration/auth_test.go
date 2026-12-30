@@ -18,8 +18,7 @@ func (s *AuthSuite) TestInternalPlain() {
 
 	s.Run("literal password", func() {
 		s.assertBackupRestoreViaCluster(node, &dto.AerospikeCluster{
-			SeedNodes:            []dto.SeedNode{node.Seed},
-			UseServicesAlternate: new(true),
+			SeedNodes: []dto.SeedNode{node.Seed},
 			Credentials: &dto.Credentials{
 				User:     intUser,
 				Password: intPassword,
@@ -33,8 +32,7 @@ func (s *AuthSuite) TestInternalPlain() {
 		s.Require().NoError(os.WriteFile(passwordPath, []byte(intPassword+"\n"), 0o600))
 
 		s.assertBackupRestoreViaCluster(node, &dto.AerospikeCluster{
-			SeedNodes:            []dto.SeedNode{node.Seed},
-			UseServicesAlternate: new(true),
+			SeedNodes: []dto.SeedNode{node.Seed},
 			Credentials: &dto.Credentials{
 				User:         intUser,
 				PasswordPath: dto.Path(passwordPath),
@@ -49,8 +47,7 @@ func (s *AuthSuite) TestInternalPlain() {
 		agent := s.startSecretAgent(intPassword)
 
 		s.assertBackupRestoreViaCluster(node, &dto.AerospikeCluster{
-			SeedNodes:            []dto.SeedNode{node.Seed},
-			UseServicesAlternate: new(true),
+			SeedNodes: []dto.SeedNode{node.Seed},
 			Credentials: &dto.Credentials{
 				User:     intUser,
 				Password: redact.Secret(secretRef()),
