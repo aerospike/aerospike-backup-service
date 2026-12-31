@@ -22,7 +22,6 @@ include the reference for every configuration field.
 | Chart  | Aerospike Backup Service (`appVersion`, default `image.tag`) |
 |--------|--------------------------------------------------------------|
 | 3.1.1  | 3.8.1                                                        |
-| 3.1.0  | 3.8.0                                                        |
 | 3.0.1  | 3.7.1                                                        |
 | 2.1.0  | 3.7.0                                                        |
 | 2.0.12 | 3.6.2                                                        |
