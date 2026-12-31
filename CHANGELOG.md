@@ -10,6 +10,15 @@ Entries below `v3.0.0` predate this file; see the
 Detailed upgrade instructions (breaking changes and how to adapt existing configuration) live in
 [docs/migration.md](docs/migration.md); this file is the changelog, that one is the upgrade guide.
 
+## [3.8.1] - 2026-12-31
+
+### Fixed
+
+- With `with-cluster-configuration`, a full backup stores the configuration of Aerospike 8.1.2, 8.2.0 and 8.2.1 nodes.
+  It was missing from the backup, with `unsupported version` in the log.
+- The configuration stored by `with-cluster-configuration` no longer contains `mrt-duration 0` for namespaces without
+  strong consistency. The server refused to start with that file until the line was removed.
+
 ## [3.8.0] - 2026-12-30
 
 Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag/v0.14.0) and Go 1.26.
@@ -62,10 +71,6 @@ Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag
 
 ### Fixed
 
-- With `with-cluster-configuration`, a full backup stores the configuration of Aerospike 8.1.2, 8.2.0 and 8.2.1 nodes.
-  It was missing from the backup, with `unsupported version` in the log.
-- The configuration stored by `with-cluster-configuration` no longer contains `mrt-duration 0` for namespaces without
-  strong consistency. The server refused to start with that file until the line was removed.
 - Scheduled and on-demand backups ignored settings explicitly set to `0` or `false`, such as `socket-timeout: 0` or
   `file-limit: 0`, and used the defaults instead.
 - A restore without `total-timeout` used a 1-second limit instead of the documented default of no limit. On slow
@@ -292,7 +297,8 @@ Patch release; see the GitHub release notes.
 - **Breaking:** restore requests now require a `backup-data-path` field; the `Storage.path` field is the storage
   root only and can no longer be reused as the backup data location.
 
-[3.8.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.1...HEAD
+[3.8.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.8.0...HEAD
+[3.8.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.1...v3.8.0
 [3.7.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.2...v3.7.0
 [3.6.2]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.1...v3.6.2
