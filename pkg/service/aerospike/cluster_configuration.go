@@ -82,6 +82,8 @@ func readConfiguration(client Cluster, logger *slog.Logger) []asconfig.DotConf {
 			continue
 		}
 
+		dropUnsetMRTDuration(conf.Conf)
+
 		asconf, err := try.RecoverError(func() (*asconfig.AsConfig, error) {
 			return asconfig.NewMapAsConfig(logr.Discard(), conf.Conf)
 		})
@@ -102,6 +104,27 @@ func readConfiguration(client Cluster, logger *slog.Logger) []asconfig.DotConf {
 	}
 
 	return outputs
+}
+
+// dropUnsetMRTDuration deletes mrt-duration from the namespaces that report it as 0. The server
+// does so for a namespace without strong consistency, where the setting does not apply, but
+// refuses to start with a configuration file that contains 0.
+//
+// GenerateConf keeps the 0 because the default is 10. This can be removed once ABS uses a release
+// of aerospike-management-lib with https://github.com/aerospike/aerospike-management-lib/pull/167.
+func dropUnsetMRTDuration(conf asconfig.Conf) {
+	const mrtDuration = "mrt-duration"
+
+	namespaces, ok := conf["namespaces"].([]asconfig.Conf)
+	if !ok {
+		return
+	}
+
+	for _, namespace := range namespaces {
+		if value, ok := namespace[mrtDuration].(int64); ok && value == 0 {
+			delete(namespace, mrtDuration)
+		}
+	}
 }
 
 // clusterNode is the subset of as.Node used when collecting aerospike.conf.

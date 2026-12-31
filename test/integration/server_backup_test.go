@@ -83,6 +83,29 @@ func (s *ServerBackupSuite) TestServerBackupRestoreWithIndexes() {
 	s.Contains(indexes, "set_sidx", "set index not backed up or not restored")
 }
 
+// TestScanBackupStoresClusterConfiguration runs a full backup in scan mode with
+// with-cluster-configuration. ABS then generates the node's configuration file itself, which it
+// can only do for the server versions modules/schema has a schema of. The test is in this suite
+// because its node is a released version, while the stock nodes may run a version still in
+// development, which has no schema yet.
+func (s *ServerBackupSuite) TestScanBackupStoresClusterConfiguration() {
+	e := s.setupEnv(func(c *dto.Config) {
+		c.BackupRoutines[routineName].Namespaces = new([]dto.NamespaceName{serverNamespace})
+		c.BackupPolicies[policyName].WithClusterConfig = new(true)
+	})
+	s.seedRecordsIn(s.client, serverNamespace, []int{10})
+
+	s.triggerFullBackup(e)
+	s.waitForFullBackup(e)
+
+	configuration := s.retrieveClusterConfiguration(e)
+	s.Contains(configuration, "namespace "+serverNamespace+" {")
+	s.Contains(configuration, "namespace "+otherNamespace+" {")
+	// Neither namespace has strong consistency, so the node reports mrt-duration 0 for both, and
+	// would not start with a file that contains it.
+	s.NotContains(configuration, "mrt-duration")
+}
+
 // TestServerRestoreByTimestampWorkflow mirrors TestRestoreByTimestampWorkflow with server-side
 // backup: runs full backup, incremental backup, empty incremental backup, then restores the
 // namespace to a point in time via POST /v1/restore/timestamp.

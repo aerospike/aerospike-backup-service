@@ -164,7 +164,7 @@ app versions it ships. The rule, in force from `v3.7.0`:
 | New minor line | `v3.7.0` | `2.1.0` (chart **minor** advances) |
 | Breaking chart change | `v3.7.1` | `3.0.1` (chart **major** advances; patch still mirrors the app patch) |
 | Hotfix on that line | `v3.7.2` | `3.0.2` (chart **patch** mirrors the app patch) |
-| Next minor line | `v3.8.0` | `3.1.0` |
+| Next minor line | `v3.9.0` | `3.2.0` |
 
 A chart change that can break an existing values file bumps the chart **major** and resets its minor,
 as `v3.7.1` did with chart `3.0.1`. The chart patch still mirrors the app patch.

@@ -116,6 +116,43 @@ func TestGetActiveHosts(t *testing.T) {
 	}
 }
 
+// TestDropUnsetMRTDuration uses the types GenerateConf returns: a list of namespaces, with int64
+// numbers. It does not call GenerateConf, which needs the schemas that the ci build tag leaves out;
+// TestScanBackupStoresClusterConfiguration in test/integration covers the two together.
+func TestDropUnsetMRTDuration(t *testing.T) {
+	tests := []struct {
+		name string
+		conf asconfig.Conf
+		want asconfig.Conf
+	}{
+		{
+			name: "drops 0 and keeps other values",
+			conf: asconfig.Conf{"namespaces": []asconfig.Conf{
+				{"name": "ap", "mrt-duration": int64(0), "migrate-sleep": int64(0)},
+				{"name": "sc", "mrt-duration": int64(20), "strong-consistency": true},
+				{"name": "sc-default", "strong-consistency": true},
+			}},
+			want: asconfig.Conf{"namespaces": []asconfig.Conf{
+				{"name": "ap", "migrate-sleep": int64(0)},
+				{"name": "sc", "mrt-duration": int64(20), "strong-consistency": true},
+				{"name": "sc-default", "strong-consistency": true},
+			}},
+		},
+		{
+			name: "no namespaces",
+			conf: asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}},
+			want: asconfig.Conf{"service": asconfig.Conf{"cluster-name": "test"}},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dropUnsetMRTDuration(tc.conf)
+			require.Equal(t, tc.want, tc.conf)
+		})
+	}
+}
+
 func expectClientLifecycle(
 	ctrl *gomock.Controller,
 	clusterCfg *model.AerospikeCluster,
