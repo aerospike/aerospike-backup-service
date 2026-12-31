@@ -6,7 +6,7 @@ NEXT_HELM_CHART_VERSION="$1"
 # only surfaces much later, as an opaque failure in the release pipeline.
 if [ -z "$NEXT_HELM_CHART_VERSION" ]; then
   echo "helm-chart-release: NEXT_HELM_CHART_VERSION is required, e.g." >&2
-  echo "  NEXT_HELM_CHART_VERSION=3.1.0 make helm-chart-release" >&2
+  echo "  NEXT_HELM_CHART_VERSION=3.2.0 make helm-chart-release" >&2
   exit 1
 fi
 
@@ -41,7 +41,7 @@ if echo "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' && ! lower "$APP_VE
   CHART_PATCH="${NEXT_HELM_CHART_VERSION##*.}"
   if [ "$CHART_PATCH" != "$APP_PATCH" ]; then
     echo "helm-chart-release: app $APP_VERSION needs a chart version ending in .$APP_PATCH," >&2
-    echo "  got $NEXT_HELM_CHART_VERSION. A new minor line bumps the chart minor (3.8.0 -> 3.1.0);" >&2
+    echo "  got $NEXT_HELM_CHART_VERSION. A new minor line bumps the chart minor (3.9.0 -> 3.2.0);" >&2
     echo "  a hotfix bumps the chart patch (3.7.2 -> 3.0.2)." >&2
     exit 1
   fi

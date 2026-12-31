@@ -10,7 +10,7 @@ Entries below `v3.0.0` predate this file; see the
 Detailed upgrade instructions (breaking changes and how to adapt existing configuration) live in
 [docs/migration.md](docs/migration.md); this file is the changelog, that one is the upgrade guide.
 
-## [3.8.0] - 2026-12-30
+## [3.8.1] - 2026-12-31
 
 Built on [backup-go v0.14.0](https://github.com/aerospike/backup-go/releases/tag/v0.14.0) and Go 1.26.
 
@@ -292,7 +292,7 @@ Patch release; see the GitHub release notes.
 - **Breaking:** restore requests now require a `backup-data-path` field; the `Storage.path` field is the storage
   root only and can no longer be reused as the backup data location.
 
-[3.8.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.1...HEAD
+[3.8.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.1...HEAD
 [3.7.1]: https://github.com/aerospike/aerospike-backup-service/compare/v3.7.0...v3.7.1
 [3.7.0]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.2...v3.7.0
 [3.6.2]: https://github.com/aerospike/aerospike-backup-service/compare/v3.6.1...v3.6.2
