@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
@@ -106,7 +106,7 @@ jobs:
       package_version: ${{ steps.metadata.outputs.PACKAGE_VERSION }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
@@ -122,7 +122,7 @@ jobs:
           go-version-file: 'go.mod'
 
       - name: setup GPG
-        uses: aerospike/shared-workflows/.github/actions/setup-gpg@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+        uses: aerospike/shared-workflows/.github/actions/setup-gpg@2d5c25e61a55016516634c1c75e465d79ec699b4 # v5.2.0
         with:
           gpg-private-key: ${{ secrets.GPG_SECRET_KEY }}
           gpg-public-key: ${{ secrets.GPG_PUBLIC_KEY }}
@@ -182,7 +182,7 @@ jobs:
           echo "Metadata extraction completed successfully."
 
       - name: Login to JFrog
-        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        uses: step-security/setup-jfrog-cli@f39f42b2f189476a93c418476bd217fd958a63da # v5.3.7
         env:
           JF_URL: ${{ vars.ARTIFACTORY_URL }}
           JF_ACCESS_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
@@ -379,7 +379,7 @@ jobs:
           echo "Checksum signing process completed successfully."
 
       - name: Upload Assets to GitHub Release
-        uses: step-security/action-gh-release@44319d37c8b7966bf07f89f0cbf63408141446df # v3.0.3
+        uses: step-security/action-gh-release@0d477afe18289937f4ac480efd014aac0c3fadb8 # v3.0.5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ inputs.tag }}
@@ -498,7 +498,7 @@ jobs:
       image_version: ${{ steps.metadata.outputs.IMAGE_VERSION }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
@@ -560,7 +560,7 @@ jobs:
           echo "Metadata extraction completed."
 
       - name: Login to JFrog
-        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        uses: step-security/setup-jfrog-cli@f39f42b2f189476a93c418476bd217fd958a63da # v5.3.7
         env:
           JF_URL: ${{ vars.ARTIFACTORY_URL }}
           JF_USER: ${{ secrets.ARTIFACTORY_USER }}
@@ -665,7 +665,7 @@ jobs:
       helm_version: ${{ steps.metadata.outputs.HELM_VERSION }}
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
@@ -711,14 +711,14 @@ jobs:
           echo "Helm chart metadata extraction completed."
 
       - name: setup GPG
-        uses: aerospike/shared-workflows/.github/actions/setup-gpg@308f37e0cd5c7a6386a99ea7afc379d5a4ea9256 # v5.1.0
+        uses: aerospike/shared-workflows/.github/actions/setup-gpg@2d5c25e61a55016516634c1c75e465d79ec699b4 # v5.2.0
         with:
           gpg-private-key: ${{ secrets.GPG_SECRET_KEY }}
           gpg-public-key: ${{ secrets.GPG_PUBLIC_KEY }}
           gpg-key-pass: ${{ secrets.GPG_PASS }}
 
       - name: Login to JFrog
-        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        uses: step-security/setup-jfrog-cli@f39f42b2f189476a93c418476bd217fd958a63da # v5.3.7
         env:
           JF_URL: ${{ vars.ARTIFACTORY_URL }}
           JF_ACCESS_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
@@ -792,12 +792,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Harden the runner (Audit all outbound calls)
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
 
       - name: Login to JFrog
-        uses: step-security/setup-jfrog-cli@9d5fe0e81fc593a6c0c39bf83ad9a7b45587eed0 # v5.3.1
+        uses: step-security/setup-jfrog-cli@f39f42b2f189476a93c418476bd217fd958a63da # v5.3.7
         env:
           JF_URL: ${{ vars.ARTIFACTORY_URL }}
           JF_ACCESS_TOKEN: ${{ secrets.ARTIFACTORY_TOKEN }}
